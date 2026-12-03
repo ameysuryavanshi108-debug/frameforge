@@ -1,0 +1,1 @@
+export default async () => new Response(JSON.stringify({ok:true,app:'FrameForge',message:'Netlify Functions are connected.'}),{headers:{'content-type':'application/json'}});
