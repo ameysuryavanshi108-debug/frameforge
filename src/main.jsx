@@ -32,13 +32,36 @@ function App(){
    const grad=ctx.createLinearGradient(0,0,w,h);grad.addColorStop(0,'#111a34');grad.addColorStop(1,'#090d18');ctx.fillStyle=grad;ctx.fillRect(0,0,w,h);
    ctx.fillStyle='rgba(110,130,255,.12)';for(let i=0;i<14;i++){ctx.fillRect((i*83)%w,(i*47)%h,30,30);}
    ctx.fillStyle='#202c4a';ctx.fillRect(0,h*.72,w,h*.28);
-   // blocky game-inspired avatar
-   const cx=w*.5, cy=h*.52, scale=Math.min(w,h)*.19;
-   ctx.fillStyle='#e6b17d';ctx.fillRect(cx-scale*.42,cy-scale*1.2,scale*.84,scale*.72);
-   ctx.fillStyle='#28324c';ctx.fillRect(cx-scale*.55,cy-scale*.45,scale*1.1,scale*1.05);
-   ctx.fillStyle='#e6b17d';ctx.fillRect(cx-scale*.82,cy-scale*.38,scale*.27,scale*.9);ctx.fillRect(cx+scale*.55,cy-scale*.38,scale*.27,scale*.9);
-   ctx.fillStyle='#20263a';ctx.fillRect(cx-scale*.48,cy+scale*.58,scale*.4,scale*.7);ctx.fillRect(cx+scale*.08,cy+scale*.58,scale*.4,scale*.7);
-   ctx.fillStyle='#111827';ctx.fillRect(cx-scale*.25,cy-scale*.92,scale*.12,scale*.12);ctx.fillRect(cx+scale*.13,cy-scale*.92,scale*.12,scale*.12);
+   // Detailed Roblox-inspired story avatar (2D canvas illustration)
+   const cx=w*.5, cy=h*.48, scale=Math.min(w,h)*.25;
+   const skin='#b96b3e', hair='#8d3f18', hairLight='#b95a20', shirt='#211c2a';
+   // neck and shoulders
+   ctx.fillStyle=skin;ctx.fillRect(cx-scale*.22,cy+scale*.55,scale*.44,scale*.42);
+   ctx.fillStyle=shirt;ctx.fillRect(cx-scale*.82,cy+scale*.92,scale*1.64,scale*1.28);
+   // arms
+   ctx.fillStyle=skin;ctx.fillRect(cx-scale*1.02,cy+scale*1.02,scale*.22,scale*.98);ctx.fillRect(cx+scale*.80,cy+scale*1.02,scale*.22,scale*.98);
+   // bright shirt detail
+   ctx.fillStyle='#ffd928';ctx.fillRect(cx-scale*.12,cy+scale*1.02,scale*.24,scale*.92);
+   // square head
+   ctx.fillStyle=skin;ctx.fillRect(cx-scale*.66,cy-scale*.82,scale*1.32,scale*1.38);
+   // ears
+   ctx.fillStyle='#a85d38';ctx.fillRect(cx-scale*.76,cy-scale*.28,scale*.12,scale*.34);ctx.fillRect(cx+scale*.64,cy-scale*.28,scale*.12,scale*.34);
+   // curly, chunky hair silhouette and individual curls
+   ctx.fillStyle=hair;ctx.fillRect(cx-scale*.72,cy-scale*.94,scale*1.44,scale*.35);
+   ctx.fillRect(cx-scale*.67,cy-scale*1.08,scale*.35,scale*.28);
+   ctx.fillRect(cx-scale*.28,cy-scale*1.18,scale*.36,scale*.34);
+   ctx.fillRect(cx+scale*.12,cy-scale*1.14,scale*.38,scale*.30);
+   ctx.fillRect(cx+scale*.42,cy-scale*1.02,scale*.32,scale*.26);
+   ctx.fillStyle=hairLight;
+   [[-.62,-.91,.22],[ -.43,-1.08,.24],[-.18,-.98,.23],[.06,-1.13,.24],[.31,-1.02,.23],[.52,-.91,.20],[-.48,-.78,.20],[.18,-.82,.20]].forEach(([x,y,s])=>{ctx.beginPath();ctx.arc(cx+scale*x,cy+scale*y,scale*s,0,Math.PI*2);ctx.fill();});
+   // expressive oversized eyes with dark pupils and brows
+   ctx.fillStyle='#f7f4ec';ctx.beginPath();ctx.ellipse(cx-scale*.29,cy-scale*.20,scale*.19,scale*.16,-.08,0,Math.PI*2);ctx.fill();
+   ctx.beginPath();ctx.ellipse(cx+scale*.27,cy-scale*.20,scale*.19,scale*.16,.08,0,Math.PI*2);ctx.fill();
+   ctx.fillStyle='#17151a';ctx.beginPath();ctx.arc(cx-scale*.25,cy-scale*.20,scale*.075,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.arc(cx+scale*.22,cy-scale*.20,scale*.075,0,Math.PI*2);ctx.fill();
+   ctx.strokeStyle='#241713';ctx.lineWidth=Math.max(3,scale*.055);ctx.lineCap='round';
+   ctx.beginPath();ctx.moveTo(cx-scale*.48,cy-scale*.40);ctx.lineTo(cx-scale*.13,cy-scale*.39);ctx.moveTo(cx+scale*.10,cy-scale*.39);ctx.lineTo(cx+scale*.45,cy-scale*.40);ctx.stroke();
+   // simple friendly smile
+   ctx.strokeStyle='#382017';ctx.lineWidth=Math.max(3,scale*.045);ctx.beginPath();ctx.arc(cx,cy+scale*.12,scale*.24,.18,Math.PI-.18);ctx.stroke();
    ctx.fillStyle='rgba(0,0,0,.48)';ctx.fillRect(16,h-112,w-32,92);
    ctx.fillStyle='#fff';ctx.font=`bold ${Math.max(14,w*.038)}px Arial`;ctx.textAlign='center';
    const words=current.text.split(' '), lines=[];let line='';for(const word of words){const t=line?line+' '+word:word;if(ctx.measureText(t).width>w-55){lines.push(line);line=word;}else line=t;}if(line)lines.push(line);
