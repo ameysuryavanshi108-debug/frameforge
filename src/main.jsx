@@ -1,4 +1,6 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
+import * as THREE from 'three';
+import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
 import {createRoot} from 'react-dom/client';
 import {WandSparkles, Film, Mic2, Captions, Download, Play, Pause, Plus, Trash2, ChevronDown, Clapperboard, Settings2, Sparkles, Volume2, RotateCcw, Check, Upload, Menu} from 'lucide-react';
 import './style.css';
@@ -20,7 +22,7 @@ function App(){
  const [active,setActive]=useState(0), [voice,setVoice]=useState(true), [captions,setCaptions]=useState(true);
  const [format,setFormat]=useState('9:16'), [playing,setPlaying]=useState(false), [status,setStatus]=useState('Ready to create');
  const [voiceName,setVoiceName]=useState('Default voice'), [rate,setRate]=useState(1);
- const canvasRef=useRef(null), timerRef=useRef(null), recorderRef=useRef(null), chunksRef=useRef([]);
+ const canvasRef=useRef(null), viewportRef=useRef(null), timerRef=useRef(null), recorderRef=useRef(null), chunksRef=useRef([]);
  const current=scenes[active]||scenes[0];
  const total=scenes.reduce((a,s)=>a+s.duration,0);
  const ratio=format==='9:16'?[360,640]:format==='16:9'?[640,360]:[500,500];
@@ -28,45 +30,87 @@ function App(){
  const editScene=(id,patch)=>setScenes(old=>old.map(s=>s.id===id?{...s,...patch}:s));
  const speak=(text)=>{if(!('speechSynthesis'in window)){setStatus('Speech synthesis is not supported in this browser');return;}window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);const voices=window.speechSynthesis.getVoices();if(voiceName!=='Default voice'){const v=voices.find(x=>x.name===voiceName);if(v)u.voice=v;}u.rate=rate;window.speechSynthesis.speak(u);};
  const stop=()=>{setPlaying(false);clearInterval(timerRef.current);window.speechSynthesis?.cancel();};
- useEffect(()=>{const c=canvasRef.current;if(!c||!current)return;const ctx=c.getContext('2d'),w=c.width,h=c.height;
-   const grad=ctx.createLinearGradient(0,0,w,h);grad.addColorStop(0,'#111a34');grad.addColorStop(1,'#090d18');ctx.fillStyle=grad;ctx.fillRect(0,0,w,h);
-   ctx.fillStyle='rgba(110,130,255,.12)';for(let i=0;i<14;i++){ctx.fillRect((i*83)%w,(i*47)%h,30,30);}
-   ctx.fillStyle='#202c4a';ctx.fillRect(0,h*.72,w,h*.28);
-   // Detailed Roblox-inspired story avatar (2D canvas illustration)
-   const cx=w*.5, cy=h*.48, scale=Math.min(w,h)*.25;
-   const skin='#b96b3e', hair='#8d3f18', hairLight='#b95a20', shirt='#211c2a';
-   // neck and shoulders
-   ctx.fillStyle=skin;ctx.fillRect(cx-scale*.22,cy+scale*.55,scale*.44,scale*.42);
-   ctx.fillStyle=shirt;ctx.fillRect(cx-scale*.82,cy+scale*.92,scale*1.64,scale*1.28);
-   // arms
-   ctx.fillStyle=skin;ctx.fillRect(cx-scale*1.02,cy+scale*1.02,scale*.22,scale*.98);ctx.fillRect(cx+scale*.80,cy+scale*1.02,scale*.22,scale*.98);
-   // bright shirt detail
-   ctx.fillStyle='#ffd928';ctx.fillRect(cx-scale*.12,cy+scale*1.02,scale*.24,scale*.92);
-   // square head
-   ctx.fillStyle=skin;ctx.fillRect(cx-scale*.66,cy-scale*.82,scale*1.32,scale*1.38);
-   // ears
-   ctx.fillStyle='#a85d38';ctx.fillRect(cx-scale*.76,cy-scale*.28,scale*.12,scale*.34);ctx.fillRect(cx+scale*.64,cy-scale*.28,scale*.12,scale*.34);
-   // curly, chunky hair silhouette and individual curls
-   ctx.fillStyle=hair;ctx.fillRect(cx-scale*.72,cy-scale*.94,scale*1.44,scale*.35);
-   ctx.fillRect(cx-scale*.67,cy-scale*1.08,scale*.35,scale*.28);
-   ctx.fillRect(cx-scale*.28,cy-scale*1.18,scale*.36,scale*.34);
-   ctx.fillRect(cx+scale*.12,cy-scale*1.14,scale*.38,scale*.30);
-   ctx.fillRect(cx+scale*.42,cy-scale*1.02,scale*.32,scale*.26);
-   ctx.fillStyle=hairLight;
-   [[-.62,-.91,.22],[ -.43,-1.08,.24],[-.18,-.98,.23],[.06,-1.13,.24],[.31,-1.02,.23],[.52,-.91,.20],[-.48,-.78,.20],[.18,-.82,.20]].forEach(([x,y,s])=>{ctx.beginPath();ctx.arc(cx+scale*x,cy+scale*y,scale*s,0,Math.PI*2);ctx.fill();});
-   // expressive oversized eyes with dark pupils and brows
-   ctx.fillStyle='#f7f4ec';ctx.beginPath();ctx.ellipse(cx-scale*.29,cy-scale*.20,scale*.19,scale*.16,-.08,0,Math.PI*2);ctx.fill();
-   ctx.beginPath();ctx.ellipse(cx+scale*.27,cy-scale*.20,scale*.19,scale*.16,.08,0,Math.PI*2);ctx.fill();
-   ctx.fillStyle='#17151a';ctx.beginPath();ctx.arc(cx-scale*.25,cy-scale*.20,scale*.075,0,Math.PI*2);ctx.fill();ctx.beginPath();ctx.arc(cx+scale*.22,cy-scale*.20,scale*.075,0,Math.PI*2);ctx.fill();
-   ctx.strokeStyle='#241713';ctx.lineWidth=Math.max(3,scale*.055);ctx.lineCap='round';
-   ctx.beginPath();ctx.moveTo(cx-scale*.48,cy-scale*.40);ctx.lineTo(cx-scale*.13,cy-scale*.39);ctx.moveTo(cx+scale*.10,cy-scale*.39);ctx.lineTo(cx+scale*.45,cy-scale*.40);ctx.stroke();
-   // simple friendly smile
-   ctx.strokeStyle='#382017';ctx.lineWidth=Math.max(3,scale*.045);ctx.beginPath();ctx.arc(cx,cy+scale*.12,scale*.24,.18,Math.PI-.18);ctx.stroke();
-   ctx.fillStyle='rgba(0,0,0,.48)';ctx.fillRect(16,h-112,w-32,92);
-   ctx.fillStyle='#fff';ctx.font=`bold ${Math.max(14,w*.038)}px Arial`;ctx.textAlign='center';
-   const words=current.text.split(' '), lines=[];let line='';for(const word of words){const t=line?line+' '+word:word;if(ctx.measureText(t).width>w-55){lines.push(line);line=word;}else line=t;}if(line)lines.push(line);
-   lines.slice(0,3).forEach((l,i)=>ctx.fillText(l,w/2,h-76+i*24));
- },[current,format]);
+ useEffect(()=>{
+   const host=viewportRef.current;
+   if(!host)return;
+   const scene=new THREE.Scene();
+   scene.background=new THREE.Color('#a9d4ee');
+   scene.fog=new THREE.Fog('#a9d4ee',75,175);
+   const camera=new THREE.PerspectiveCamera(48,1,0.1,300);
+   camera.position.set(34,28,42);
+   const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
+   renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.6));
+   renderer.shadowMap.enabled=true;
+   renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+   renderer.outputColorSpace=THREE.SRGBColorSpace;
+   renderer.domElement.className='town-canvas';
+   host.appendChild(renderer.domElement);
+   canvasRef.current=renderer.domElement;
+   const controls=new OrbitControls(camera,renderer.domElement);
+   controls.target.set(0,0,0);
+   controls.enableDamping=true;
+   controls.dampingFactor=.06;
+   controls.maxPolarAngle=Math.PI*.48;
+   controls.minDistance=12;
+   controls.maxDistance=105;
+   scene.add(new THREE.HemisphereLight(0xe8f5ff,0x65734b,2.1));
+   const sun=new THREE.DirectionalLight(0xfff0d5,2.6);
+   sun.position.set(-35,55,28);sun.castShadow=true;
+   sun.shadow.mapSize.set(2048,2048);
+   sun.shadow.camera.left=-75;sun.shadow.camera.right=75;sun.shadow.camera.top=75;sun.shadow.camera.bottom=-75;
+   scene.add(sun);
+   const mat=(color,roughness=.9)=>new THREE.MeshStandardMaterial({color,roughness});
+   const grass=mat('#79b957'), road=mat('#343b43'), sidewalk=mat('#c8c8bd'), white=mat('#f4f0df'), dark=mat('#303945');
+   const ground=new THREE.Mesh(new THREE.PlaneGeometry(220,220),grass);ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+   const box=(w,h,d,material,x,y,z,cast=true)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);m.position.set(x,y,z);m.castShadow=cast;m.receiveShadow=true;scene.add(m);return m;};
+   // A connected town grid: two crossing roads with sidewalks and lane markings.
+   box(15,.08,190,road,0,.05,0,false);box(190,.08,15,road,0,.06,0,false);
+   box(18,.12,190,sidewalk,0,.02,0,false);box(190,.12,18,sidewalk,0,.02,0,false);
+   box(14,.14,190,road,0,.13,0,false);box(190,.14,14,road,0,.14,0,false);
+   for(let z=-86;z<=86;z+=12)box(.22,.025,5,white,0,.23,z,false);
+   for(let x=-86;x<=86;x+=12)box(5,.025,.22,white,x,.24,0,false);
+   // Park in the north-east town block.
+   const park=box(39,.16,34,mat('#68a94d'),42,.08,-40,false);
+   for(let x=27;x<=57;x+=10){box(.22,.08,28,mat('#d9cba7'),x,.19,-40,false);}
+   const fountainBase=new THREE.Mesh(new THREE.CylinderGeometry(4,4,.55,24),mat('#b9c5c9'));fountainBase.position.set(42,.42,-40);scene.add(fountainBase);
+   const water=new THREE.Mesh(new THREE.CylinderGeometry(3.25,3.25,.16,24),mat('#59b9d4'));water.position.set(42,.77,-40);scene.add(water);
+   const fountainJet=new THREE.Mesh(new THREE.CylinderGeometry(.22,.35,2.2,12),mat('#8ddcf0'));fountainJet.position.set(42,1.8,-40);scene.add(fountainJet);
+   // Houses, apartment blocks and small shops around the same road network.
+   const house=(x,z,w=10,d=9,color='#f1dfc3',roof='#a94f3e')=>{
+     box(w,5,d,mat(color),x,2.6,z);
+     const roofMesh=new THREE.Mesh(new THREE.ConeGeometry(Math.max(w,d)*.78,3.5,4),mat(roof));
+     roofMesh.position.set(x,6.8,z);roofMesh.rotation.y=Math.PI/4;roofMesh.castShadow=true;scene.add(roofMesh);
+     box(1.5,2.5,.16,mat('#654b3c'),x,1.35,z+d/2+.09);
+     for(const wx of [-w*.28,w*.28])box(1.5,1.35,.16,mat('#8ed4e8'),x+wx,3.15,z+d/2+.1);
+     box(w+.6,.25,d+.6,mat('#d8d0bc'),x,.18,z,false);
+   };
+   const apartment=(x,z,color='#e5e2d8')=>{
+     box(12,16,10,mat(color),x,8,z);
+     box(12.5,.5,10.5,mat('#555c69'),x,16.2,z);
+     for(let floor=0;floor<4;floor++)for(let col=0;col<3;col++)box(1.7,1.8,.13,mat('#8ed4e8'),x-3.8+col*3.8,3+floor*3.5,z+5.08);
+     box(2.2,3,.18,mat('#5b493d'),x,1.7,z+5.1);
+   };
+   house(-31,-34,11,10,'#f1d7b7','#b45c45');house(-55,-35,10,9,'#d9e6dc','#657c8e');
+   house(-30,31,11,10,'#f4e6ce','#8c5848');house(-55,33,10,10,'#d5e0ed','#5d6d91');
+   house(30,31,10,10,'#f2d8c4','#9b5747');house(55,31,11,10,'#e1e8d7','#657d5c');
+   apartment(54,-9,'#e3ddd0');apartment(-48,-7,'#d9e3e8');
+   // Corner shop.
+   box(13,5,9,mat('#e9c47a'),4,2.6,-62);box(13.3,.7,9.3,mat('#c75c46'),4,5.4,-62);
+   box(8,1.2,.18,mat('#83cce0'),4,3.3,-57.4);
+   // Trees: trunk plus layered foliage, repeated through the blocks.
+   const tree=(x,z,size=1)=>{const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.28*size,.4*size,2.4*size,8),mat('#765039'));trunk.position.set(x,1.2*size,z);trunk.castShadow=true;scene.add(trunk);const crown=new THREE.Mesh(new THREE.IcosahedronGeometry(1.65*size,1),mat('#347c43'));crown.position.set(x,3.25*size,z);crown.castShadow=true;scene.add(crown);};
+   [[-69,-56],[-18,-55],[20,-59],[67,-54],[-69,55],[-18,57],[20,57],[68,55],[25,-24],[59,-24],[25,-55],[58,-55]].forEach(([x,z])=>tree(x,z,.9));
+   for(let x=28;x<=57;x+=9){tree(x,-26,.7);tree(x,-54,.7);}
+   // Streetlights along sidewalks.
+   const lampMat=mat('#343a43'), bulbMat=new THREE.MeshStandardMaterial({color:'#fff1b8',emissive:'#e6bd69',emissiveIntensity:.35});
+   [[-10,-18],[10,-18],[-10,18],[10,18],[-67,0],[67,0],[0,-67],[0,67]].forEach(([x,z])=>{box(.18,5,.18,lampMat,x,2.5,z);box(1.5,.15,.18,lampMat,x+.65,4.85,z);const bulb=new THREE.Mesh(new THREE.SphereGeometry(.24,10,8),bulbMat);bulb.position.set(x+1.3,4.7,z);scene.add(bulb);});
+   // Small garden plots and hedges make the blocks feel lived in.
+   for(const [x,z] of [[-43,-23],[-43,22],[43,22],[43,-23]]){box(9,.55,1.1,mat('#397b3e'),x,.35,z);box(1.1,.55,8,mat('#397b3e'),x-4,.35,z);}
+   const resize=()=>{const w=Math.max(1,host.clientWidth),h=Math.max(1,host.clientHeight);renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();};
+   const observer=new ResizeObserver(resize);observer.observe(host);resize();
+   let frame;const animate=()=>{frame=requestAnimationFrame(animate);controls.update();renderer.render(scene,camera);};animate();
+   return ()=>{cancelAnimationFrame(frame);observer.disconnect();controls.dispose();renderer.dispose();scene.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose();}});if(renderer.domElement.parentNode===host)host.removeChild(renderer.domElement);canvasRef.current=null;};
+ },[format]);
  const play=()=>{if(!scenes.length)return;if(playing){stop();return;}setPlaying(true);setStatus('Preview playing');let idx=active;const advance=()=>{if(idx>=scenes.length){stop();setStatus('Preview complete');return;}setActive(idx);if(voice)speak(scenes[idx].text);const d=scenes[idx].duration*1000;idx++;timerRef.current=setTimeout(advance,d);};advance();};
  const exportVideo=async()=>{
    const c=canvasRef.current;if(!c)return;
@@ -90,7 +134,7 @@ function App(){
        {scenes.length===0?<div className="empty">Your scenes will appear here after you generate them.</div>:<div className="scene-list">{scenes.map((s,i)=><div className={`scene-row ${active===i?'selected':''}`} key={s.id} onClick={()=>setActive(i)}><div className="scene-thumb" style={{background:`linear-gradient(145deg,${s.color}66,#151a2a)`}}><span>{String(i+1).padStart(2,'0')}</span><div className="mini-avatar"/></div><div className="scene-info"><b>{s.title}</b><input value={s.text} onChange={e=>editScene(s.id,{text:e.target.value})} onClick={e=>e.stopPropagation()}/><small>{s.duration}s duration</small></div><button className="tiny-icon" title="Delete scene" onClick={e=>{e.stopPropagation();setScenes(old=>old.filter(x=>x.id!==s.id));setActive(0)}}><Trash2 size={14}/></button></div>)}</div>}
       </div>
      </div>
-     <div className="right-col"><div className="panel preview-panel"><div className="panel-head"><div className="panel-title"><span className="step">3</span><div><b>Video preview</b><small>Live scene preview</small></div></div><select value={format} onChange={e=>setFormat(e.target.value)}><option>9:16</option><option>16:9</option><option>1:1</option></select></div><div className="preview-stage"><canvas ref={canvasRef} width={ratio[0]*2} height={ratio[1]*2} style={{aspectRatio:`${ratio[0]}/${ratio[1]}`}}/><div className="preview-overlay"><span className="live-dot"/> PREVIEW</div><button className="play-float" onClick={play}>{playing?<Pause size={19}/>:<Play size={19} fill="currentColor"/>}</button></div><div className="timeline"><div className="timeline-top"><span>SCENE {String(active+1).padStart(2,'0')} / {String(scenes.length).padStart(2,'0')}</span><span>{current?.duration||0}.0s</span></div><div className="track">{scenes.map((s,i)=><button key={s.id} onClick={()=>setActive(i)} className={i===active?'active':''} style={{flex:s.duration,background:i===active?'#7785ff':s.color}}/>)}</div></div><div className="render-settings"><div className="setting-row"><div className="setting-icon"><Mic2 size={16}/></div><div className="setting-copy"><b>AI voice narration</b><small>Uses your browser's built-in speech voice</small></div><label className="switch"><input type="checkbox" checked={voice} onChange={e=>setVoice(e.target.checked)}/><span/></label></div><div className="setting-row"><div className="setting-icon"><Captions size={16}/></div><div className="setting-copy"><b>Subtitles</b><small>On-screen script captions</small></div><label className="switch"><input type="checkbox" checked={captions} onChange={e=>setCaptions(e.target.checked)}/><span/></label></div><div className="voice-select"><label>VOICE</label><select value={voiceName} onChange={e=>setVoiceName(e.target.value)}><option>Default voice</option>{voices.map(v=><option key={v.name}>{v.name}</option>)}</select><label>SPEED</label><select value={rate} onChange={e=>setRate(Number(e.target.value))}><option value="0.8">0.8×</option><option value="1">1×</option><option value="1.15">1.15×</option><option value="1.3">1.3×</option></select></div></div><button className="btn export" onClick={exportVideo}><Download size={17}/> Export video <span>WEBM</span></button><div className="status"><span className="dot"/> {status}</div></div></div>
+     <div className="right-col"><div className="panel preview-panel"><div className="panel-head"><div className="panel-title"><span className="step">3</span><div><b>Video preview</b><small>Live scene preview</small></div></div><select value={format} onChange={e=>setFormat(e.target.value)}><option>9:16</option><option>16:9</option><option>1:1</option></select></div><div className="preview-stage" style={{aspectRatio:`${ratio[0]}/${ratio[1]}`}}><div ref={viewportRef} className="town-viewport"/>{captions&&current&&<div className="town-caption">{current.text}</div>}<div className="preview-overlay"><span className="live-dot"/> PREVIEW</div><button className="play-float" onClick={play}>{playing?<Pause size={19}/>:<Play size={19} fill="currentColor"/>}</button></div><div className="timeline"><div className="timeline-top"><span>SCENE {String(active+1).padStart(2,'0')} / {String(scenes.length).padStart(2,'0')}</span><span>{current?.duration||0}.0s</span></div><div className="track">{scenes.map((s,i)=><button key={s.id} onClick={()=>setActive(i)} className={i===active?'active':''} style={{flex:s.duration,background:i===active?'#7785ff':s.color}}/>)}</div></div><div className="render-settings"><div className="setting-row"><div className="setting-icon"><Mic2 size={16}/></div><div className="setting-copy"><b>AI voice narration</b><small>Uses your browser's built-in speech voice</small></div><label className="switch"><input type="checkbox" checked={voice} onChange={e=>setVoice(e.target.checked)}/><span/></label></div><div className="setting-row"><div className="setting-icon"><Captions size={16}/></div><div className="setting-copy"><b>Subtitles</b><small>On-screen script captions</small></div><label className="switch"><input type="checkbox" checked={captions} onChange={e=>setCaptions(e.target.checked)}/><span/></label></div><div className="voice-select"><label>VOICE</label><select value={voiceName} onChange={e=>setVoiceName(e.target.value)}><option>Default voice</option>{voices.map(v=><option key={v.name}>{v.name}</option>)}</select><label>SPEED</label><select value={rate} onChange={e=>setRate(Number(e.target.value))}><option value="0.8">0.8×</option><option value="1">1×</option><option value="1.15">1.15×</option><option value="1.3">1.3×</option></select></div></div><button className="btn export" onClick={exportVideo}><Download size={17}/> Export video <span>WEBM</span></button><div className="status"><span className="dot"/> {status}</div></div></div>
     </div>
     <div className="notice"><Sparkles size={16}/><div><b>Free-first workflow</b><p>Scene creation and speech use your browser. This MVP exports a silent WebM preview; narration playback is available separately. MP4 conversion and embedded AI voice are planned for the next version.</p></div></div>
    </section>
