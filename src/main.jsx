@@ -236,12 +236,12 @@ function App(){
      const setFace=(c,kind,talking=false)=>{
        c.mouth.scale.set(1,1,1);c.leftEye.scale.set(1,1,1);c.rightEye.scale.set(1,1,1);
        c.leftBrow.rotation.z=0;c.rightBrow.rotation.z=0;c.leftBrow.position.y=.27;c.rightBrow.position.y=.27;
-       if(kind==='surprised'){c.mouth.scale.set(1.15,3.1,1);c.leftEye.scale.y=1.65;c.rightEye.scale.y=1.65;c.leftBrow.position.y=.33;c.rightBrow.position.y=.33;}
-       else if(kind==='scared'){c.mouth.scale.set(1.25,2.5,1);c.leftEye.scale.y=1.9;c.rightEye.scale.y=1.9;c.leftBrow.position.y=.35;c.rightBrow.position.y=.35;}
+       if(kind==='surprised'){c.mouth.scale.set(1.15,3.1,1);c.leftEye.scale.y=1.65;c.rightEye.scale.y=1.65;c.leftBrow.position.y=.30;c.rightBrow.position.y=.30;}
+       else if(kind==='scared'){c.mouth.scale.set(1.25,2.5,1);c.leftEye.scale.y=1.9;c.rightEye.scale.y=1.9;c.leftBrow.position.y=.32;c.rightBrow.position.y=.32;}
        else if(kind==='angry'){c.mouth.scale.y=.8;c.leftBrow.rotation.z=.3;c.rightBrow.rotation.z=-.3;}
        else if(kind==='happy'){c.mouth.scale.set(1.45,1.8,1);c.leftEye.scale.y=.75;c.rightEye.scale.y=.75;}
        else if(kind==='sad'){c.mouth.scale.y=.65;c.leftBrow.rotation.z=.2;c.rightBrow.rotation.z=-.2;}
-       else {c.leftBrow.position.y=3.02;c.rightBrow.position.y=3.02;}
+       else {c.leftBrow.position.y=.27;c.rightBrow.position.y=.27;}
        if(talking){c.mouth.scale.y=1.2+Math.abs(Math.sin(elapsed*10))*1.8;}
      };
      setFace(lead,expression,action==='talk'&&playingRef.current);
