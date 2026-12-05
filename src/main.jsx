@@ -180,14 +180,14 @@ function App(){
      const shot=cameraShots[idx%cameraShots.length];
      const emotionNow=sceneExpressionsRef.current[idx]||'neutral';
      desiredPos.copy(shot.p);
-     if(emotionNow!=='neutral'){desiredPos.set(0,7.5,19);}
+     if(emotionNow!=='neutral'){desiredPos.set(0.5,6.8,23);}
      if(playingRef.current){
        desiredPos.x+=Math.sin(elapsed*.35)*1.8;
        desiredPos.y+=Math.sin(elapsed*.55)*.65;
      }
      camera.position.lerp(desiredPos,playingRef.current ? .025 : .08);
      desiredTarget.copy(shot.t);
-     if(emotionNow!=='neutral')desiredTarget.set(0,1.9,7.8);
+     if(emotionNow!=='neutral')desiredTarget.set(0.4,1.85,7.5);
      controls.target.lerp(desiredTarget,playingRef.current ? .035 : .1);
      const action=sceneActionsRef.current[idx]||'idle';
      const activeTime=playingRef.current ? (elapsed%8) : 0;
@@ -221,6 +221,10 @@ function App(){
      if(action==='talk'){
        lead.leftArm.rotation.z=Math.sin(elapsed*2.8)*.16-.15;
        lead.rightArm.rotation.z=-Math.sin(elapsed*2.8)*.16+.15;
+     }
+     if(action!=='turn'&&emotionNow!=='neutral'){
+       lead.group.rotation.y=0;
+       other.group.rotation.y=0;
      }
      const expression=sceneExpressionsRef.current[idx]||'neutral';
      if(expression!=='neutral' && action!=='turn'){lead.group.rotation.y=0;other.group.rotation.y=0;}
