@@ -91,23 +91,28 @@ function App(){
      part(1.12,1.25,.58,shirtColor,0,1.65,0);
      const leftArm=part(.38,1.15,.42,shirtColor,-.77,1.66,0);
      const rightArm=part(.38,1.15,.42,shirtColor,.77,1.66,0);
-     part(.82,.9,.78,skinColor,0,2.75,0);
-     // Hair cap and side locks
-     part(.9,.24,.86,hairColor,0,3.27,-.02);
-     part(.2,.32,.8,hairColor,-.36,3.12,-.02);
-     part(.2,.32,.8,hairColor,.36,3.12,-.02);
-     // Face is on the camera-facing side (+Z)
-     const leftEye=part(.16,.17,.07,'#171717',-.19,2.83,.435);
-     const rightEye=part(.16,.17,.07,'#171717',.19,2.83,.435);
-     const mouth=part(.3,.1,.07,'#542323',0,2.56,.445);
-     const leftBrow=part(.23,.075,.07,hairColor,-.19,3.02,.44);
-     const rightBrow=part(.23,.075,.07,hairColor,.19,3.02,.44);
+     // Pivoted head group lets the character glance and tilt naturally.
+     const headGroup=new THREE.Group();headGroup.position.set(0,2.75,0);group.add(headGroup);
+     const headPart=(w,h,d,color,px,py,pz)=>{
+       const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color}));
+       mesh.position.set(px,py,pz);mesh.castShadow=true;mesh.receiveShadow=true;headGroup.add(mesh);return mesh;
+     };
+     headPart(.82,.9,.78,skinColor,0,0,0);
+     // Hair and facial features are attached to the same pivot.
+     headPart(.9,.24,.86,hairColor,0,.52,-.02);
+     headPart(.2,.32,.8,hairColor,-.36,.37,-.02);
+     headPart(.2,.32,.8,hairColor,.36,.37,-.02);
+     const leftEye=headPart(.16,.17,.07,'#171717',-.19,.08,.435);
+     const rightEye=headPart(.16,.17,.07,'#171717',.19,.08,.435);
+     const mouth=headPart(.3,.1,.07,'#542323',0,-.19,.445);
+     const leftBrow=headPart(.23,.075,.07,hairColor,-.19,.27,.44);
+     const rightBrow=headPart(.23,.075,.07,hairColor,.19,.27,.44);
      // Shoes
      part(.55,.22,.72,'#20242c',-.27,.11,.06);part(.55,.22,.72,'#20242c',.27,.11,.06);
      // Simple shoulder detail
      part(.26,.25,.62,'#ffffff',-.25,1.95,.015,{roughness:.8});
      part(.26,.25,.62,'#ffffff',.25,1.95,.015,{roughness:.8});
-     return {group,leftArm,rightArm,leftEye,rightEye,mouth,leftBrow,rightBrow};
+     return {group,leftArm,rightArm,headGroup,leftEye,rightEye,mouth,leftBrow,rightBrow};
    };
    const leadCharacter=character(-1.15,7,'#2878d0','#30231e','#c98f68',1.35);
    const friendCharacter=character(2.05,8.5,'#bd4e56','#382a20','#e0ad83',1.2);
@@ -230,9 +235,9 @@ function App(){
      if(expression!=='neutral' && action!=='turn'){lead.group.rotation.y=0;other.group.rotation.y=0;}
      const setFace=(c,kind,talking=false)=>{
        c.mouth.scale.set(1,1,1);c.leftEye.scale.set(1,1,1);c.rightEye.scale.set(1,1,1);
-       c.leftBrow.rotation.z=0;c.rightBrow.rotation.z=0;c.leftBrow.position.y=3.02;c.rightBrow.position.y=3.02;
-       if(kind==='surprised'){c.mouth.scale.set(1.15,3.1,1);c.leftEye.scale.y=1.65;c.rightEye.scale.y=1.65;c.leftBrow.position.y=3.08;c.rightBrow.position.y=3.08;}
-       else if(kind==='scared'){c.mouth.scale.set(1.25,2.5,1);c.leftEye.scale.y=1.9;c.rightEye.scale.y=1.9;c.leftBrow.position.y=3.1;c.rightBrow.position.y=3.1;}
+       c.leftBrow.rotation.z=0;c.rightBrow.rotation.z=0;c.leftBrow.position.y=.27;c.rightBrow.position.y=.27;
+       if(kind==='surprised'){c.mouth.scale.set(1.15,3.1,1);c.leftEye.scale.y=1.65;c.rightEye.scale.y=1.65;c.leftBrow.position.y=.33;c.rightBrow.position.y=.33;}
+       else if(kind==='scared'){c.mouth.scale.set(1.25,2.5,1);c.leftEye.scale.y=1.9;c.rightEye.scale.y=1.9;c.leftBrow.position.y=.35;c.rightBrow.position.y=.35;}
        else if(kind==='angry'){c.mouth.scale.y=.8;c.leftBrow.rotation.z=.3;c.rightBrow.rotation.z=-.3;}
        else if(kind==='happy'){c.mouth.scale.set(1.45,1.8,1);c.leftEye.scale.y=.75;c.rightEye.scale.y=.75;}
        else if(kind==='sad'){c.mouth.scale.y=.65;c.leftBrow.rotation.z=.2;c.rightBrow.rotation.z=-.2;}
@@ -241,6 +246,18 @@ function App(){
      };
      setFace(lead,expression,action==='talk'&&playingRef.current);
      setFace(other,action==='turn'?'surprised':'neutral',false);
+     // Subtle periodic blinks and small eye glances keep faces alive without dance-like motion.
+     characters.forEach((c,i)=>{
+       const blinkPhase=(elapsed+i*1.35)%4.1;
+       const blink=blinkPhase<.16 ? Math.max(.12,Math.abs(blinkPhase-.08)/.08) : 1;
+       c.leftEye.scale.y*=blink;c.rightEye.scale.y*=blink;
+       const glance=Math.sin(elapsed*.72+i*1.8)*.035;
+       c.leftEye.position.x=-.19+glance;c.rightEye.position.x=.19+glance;
+       const talking=playingRef.current&&action==='talk'&&i===0;
+       c.headGroup.rotation.y=(action==='turn'&&i===1?-.55:Math.sin(elapsed*.48+i*1.6)*.12)+(talking?Math.sin(elapsed*2)*.045:0);
+       c.headGroup.rotation.x=Math.sin(elapsed*.62+i*1.2)*.035;
+       c.headGroup.rotation.z=Math.sin(elapsed*.4+i)*.018;
+     });
      controls.update();
      renderer.render(scene,camera);
    };
