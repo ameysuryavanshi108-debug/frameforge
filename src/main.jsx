@@ -22,14 +22,16 @@ function App(){
  const [active,setActive]=useState(0), [voice,setVoice]=useState(true), [captions,setCaptions]=useState(true);
  const [format,setFormat]=useState('9:16'), [playing,setPlaying]=useState(false), [status,setStatus]=useState('Ready to create');
  const [voiceName,setVoiceName]=useState('Default voice'), [rate,setRate]=useState(1);
- const canvasRef=useRef(null), viewportRef=useRef(null), timerRef=useRef(null), recorderRef=useRef(null), chunksRef=useRef([]);
+ const canvasRef=useRef(null), viewportRef=useRef(null), timerRef=useRef(null), recorderRef=useRef(null), chunksRef=useRef([]), activeRef=useRef(0), playingRef=useRef(false);
  const current=scenes[active]||scenes[0];
+ useEffect(()=>{activeRef.current=active;},[active]);
+ useEffect(()=>{playingRef.current=playing;},[playing]);
  const total=scenes.reduce((a,s)=>a+s.duration,0);
  const ratio=format==='9:16'?[360,640]:format==='16:9'?[640,360]:[500,500];
  const rebuild=()=>{const next=splitScript(script);setScenes(next);setActive(0);setPlaying(false);setStatus(`${next.length} scenes created`);};
  const editScene=(id,patch)=>setScenes(old=>old.map(s=>s.id===id?{...s,...patch}:s));
  const speak=(text)=>{if(!('speechSynthesis'in window)){setStatus('Speech synthesis is not supported in this browser');return;}window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);const voices=window.speechSynthesis.getVoices();if(voiceName!=='Default voice'){const v=voices.find(x=>x.name===voiceName);if(v)u.voice=v;}u.rate=rate;window.speechSynthesis.speak(u);};
- const stop=()=>{setPlaying(false);clearInterval(timerRef.current);window.speechSynthesis?.cancel();};
+ const stop=()=>{setPlaying(false);clearTimeout(timerRef.current);window.speechSynthesis?.cancel();};
  useEffect(()=>{
    const host=viewportRef.current;
    if(!host)return;
@@ -90,6 +92,8 @@ function App(){
    };
    const leadCharacter=character(-1.15,7,'#2878d0','#30231e','#c98f68',1.35);
    const friendCharacter=character(2.05,8.5,'#bd4e56','#382a20','#e0ad83',1.2);
+   const characters=[leadCharacter,friendCharacter];
+   const basePositions=characters.map(c=>c.group.position.clone());
    // A small character nameplate-style marker in the environment.
    const characterLight=new THREE.PointLight(0xffffff,.35,12);characterLight.position.set(0,5,7);scene.add(characterLight);
 
@@ -139,7 +143,40 @@ function App(){
    for(const [x,z] of [[-43,-23],[-43,22],[43,22],[43,-23]]){box(9,.55,1.1,mat('#397b3e'),x,.35,z);box(1.1,.55,8,mat('#397b3e'),x-4,.35,z);}
    const resize=()=>{const w=Math.max(1,host.clientWidth),h=Math.max(1,host.clientHeight);renderer.setSize(w,h,false);camera.aspect=w/h;camera.updateProjectionMatrix();};
    const observer=new ResizeObserver(resize);observer.observe(host);resize();
-   let frame;const animate=()=>{frame=requestAnimationFrame(animate);controls.update();renderer.render(scene,camera);};animate();
+   let frame;
+   const clock=new THREE.Clock();
+   const cameraShots=[
+     {p:new THREE.Vector3(18,13,24),t:new THREE.Vector3(0,1.5,7)},
+     {p:new THREE.Vector3(-13,9,18),t:new THREE.Vector3(0,1.5,7)},
+     {p:new THREE.Vector3(5,7,15),t:new THREE.Vector3(0,1.7,7)},
+     {p:new THREE.Vector3(12,8,13),t:new THREE.Vector3(0,1.6,7)},
+     {p:new THREE.Vector3(-8,10,15),t:new THREE.Vector3(0,1.6,7)},
+     {p:new THREE.Vector3(0,6,11),t:new THREE.Vector3(0,1.7,7)}
+   ];
+   const desiredPos=new THREE.Vector3(),desiredTarget=new THREE.Vector3();
+   const animate=()=>{
+     frame=requestAnimationFrame(animate);
+     const elapsed=clock.getElapsedTime(),idx=activeRef.current;
+     const shot=cameraShots[idx%cameraShots.length];
+     desiredPos.copy(shot.p);
+     if(playingRef.current){
+       desiredPos.x+=Math.sin(elapsed*.35)*1.8;
+       desiredPos.y+=Math.sin(elapsed*.55)*.65;
+     }
+     camera.position.lerp(desiredPos,playingRef.current ? .025 : .08);
+     desiredTarget.copy(shot.t);
+     controls.target.lerp(desiredTarget,playingRef.current ? .035 : .1);
+     characters.forEach((c,i)=>{
+       const phase=elapsed*(playingRef.current ? 5.5 : 1.1)+i*Math.PI;
+       c.group.position.y=basePositions[i].y+(playingRef.current ? Math.abs(Math.sin(phase))*.16 : Math.sin(phase)*.025);
+       c.group.position.x=basePositions[i].x+(playingRef.current ? Math.sin(phase)*.12 : 0);
+       c.leftArm.rotation.z=playingRef.current ? Math.sin(phase)*.48 : Math.sin(phase)*.035;
+       c.rightArm.rotation.z=playingRef.current ? -Math.sin(phase)*.48 : -Math.sin(phase)*.035;
+     });
+     controls.update();
+     renderer.render(scene,camera);
+   };
+   animate();
    return ()=>{cancelAnimationFrame(frame);observer.disconnect();controls.dispose();renderer.dispose();scene.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose();}});if(renderer.domElement.parentNode===host)host.removeChild(renderer.domElement);canvasRef.current=null;};
  },[format]);
  const play=()=>{if(!scenes.length)return;if(playing){stop();return;}setPlaying(true);setStatus('Preview playing');let idx=active;const advance=()=>{if(idx>=scenes.length){stop();setStatus('Preview complete');return;}setActive(idx);if(voice)speak(scenes[idx].text);const d=scenes[idx].duration*1000;idx++;timerRef.current=setTimeout(advance,d);};advance();};
