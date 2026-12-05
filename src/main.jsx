@@ -178,13 +178,16 @@ function App(){
      frame=requestAnimationFrame(animate);
      const elapsed=clock.getElapsedTime(),idx=activeRef.current;
      const shot=cameraShots[idx%cameraShots.length];
+     const emotionNow=sceneExpressionsRef.current[idx]||'neutral';
      desiredPos.copy(shot.p);
+     if(emotionNow!=='neutral'){desiredPos.set(0,7.5,19);}
      if(playingRef.current){
        desiredPos.x+=Math.sin(elapsed*.35)*1.8;
        desiredPos.y+=Math.sin(elapsed*.55)*.65;
      }
      camera.position.lerp(desiredPos,playingRef.current ? .025 : .08);
      desiredTarget.copy(shot.t);
+     if(emotionNow!=='neutral')desiredTarget.set(0,1.9,7.8);
      controls.target.lerp(desiredTarget,playingRef.current ? .035 : .1);
      const action=sceneActionsRef.current[idx]||'idle';
      const activeTime=playingRef.current ? (elapsed%8) : 0;
@@ -220,9 +223,10 @@ function App(){
        lead.rightArm.rotation.z=-Math.sin(elapsed*2.8)*.16+.15;
      }
      const expression=sceneExpressionsRef.current[idx]||'neutral';
+     if(expression!=='neutral' && action!=='turn'){lead.group.rotation.y=0;other.group.rotation.y=0;}
      const setFace=(c,kind,talking=false)=>{
        c.mouth.scale.set(1,1,1);c.leftEye.scale.set(1,1,1);c.rightEye.scale.set(1,1,1);
-       c.leftBrow.rotation.z=0;c.rightBrow.rotation.z=0;
+       c.leftBrow.rotation.z=0;c.rightBrow.rotation.z=0;c.leftBrow.position.y=3.02;c.rightBrow.position.y=3.02;
        if(kind==='surprised'){c.mouth.scale.set(1.15,3.1,1);c.leftEye.scale.y=1.65;c.rightEye.scale.y=1.65;c.leftBrow.position.y=3.08;c.rightBrow.position.y=3.08;}
        else if(kind==='scared'){c.mouth.scale.set(1.25,2.5,1);c.leftEye.scale.y=1.9;c.rightEye.scale.y=1.9;c.leftBrow.position.y=3.1;c.rightBrow.position.y=3.1;}
        else if(kind==='angry'){c.mouth.scale.y=.8;c.leftBrow.rotation.z=.3;c.rightBrow.rotation.z=-.3;}
