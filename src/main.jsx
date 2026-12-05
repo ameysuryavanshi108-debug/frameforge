@@ -19,14 +19,14 @@ function splitScript(s) {
 }
 function classifyAction(text){
  const t=text.toLowerCase();
- if(/\\b(behind me|behind him|behind her|behind them)\\b/.test(t))return 'appear-behind';
- if(/\\b(turn(ed)?|turned around|look(ed)? back|face(d)?|facing)\\b/.test(t))return 'turn';
- if(/\\b(walk(ed|ing)? up|approach(ed|ing)?|came closer|move(d|s)? closer)\\b/.test(t))return 'approach';
- if(/\\b(run|ran|running|flee|escaped|chased|chase)\\b/.test(t))return 'run';
- if(/\\b(walk|walked|walking|step(ped)?|went toward)\\b/.test(t))return 'walk';
- if(/\\b(ask(ed)?|said|shout(ed)?|yell(ed)?|whisper(ed)?|called)\\b/.test(t))return 'talk';
- if(/\\b(look(ed)? at|stare(d)?|watched|saw|noticed)\\b/.test(t))return 'look';
- if(/\\b(stand(ing)?|wait(ed|ing)?|stay(ed|ing)?)\\b/.test(t))return 'idle';
+ if(/\b(behind me|behind him|behind her|behind them)\b/.test(t))return 'appear-behind';
+ if(/\b(turn(ed)?|turned around|look(ed)? back|face(d)?|facing)\b/.test(t))return 'turn';
+ if(/\b(walk(ed|ing)? up|approach(ed|ing)?|came closer|move(d|s)? closer)\b/.test(t))return 'approach';
+ if(/\b(run|ran|running|flee|escaped|chased|chase)\b/.test(t))return 'run';
+ if(/\b(walk|walked|walking|step(ped)?|went toward)\b/.test(t))return 'walk';
+ if(/\b(ask(ed)?|said|shout(ed)?|yell(ed)?|whisper(ed)?|called)\b/.test(t))return 'talk';
+ if(/\b(look(ed)? at|stare(d)?|watched|saw|noticed)\b/.test(t))return 'look';
+ if(/\b(stand(ing)?|wait(ed|ing)?|stay(ed|ing)?)\b/.test(t))return 'idle';
  return 'idle';
 }
 function App(){
