@@ -29,6 +29,7 @@ function classifyAction(text){
  if(/\b(stand(ing)?|wait(ed|ing)?|stay(ed|ing)?)\b/.test(t))return 'idle';
  return 'idle';
 }
+function classifyExpression(text){const t=text.toLowerCase();if(['scared','afraid','terrified','fear','panic','horror','scream'].some(x=>t.includes(x)))return 'scared';if(['surprised','shocked','suddenly','gasp','blank face'].some(x=>t.includes(x)))return 'surprised';if(['angry','furious','mad','annoyed'].some(x=>t.includes(x)))return 'angry';if(['happy','smiled','laugh','excited'].some(x=>t.includes(x)))return 'happy';if(['sad','cry','upset'].some(x=>t.includes(x)))return 'sad';return 'neutral';}
 function App(){
  const [script,setScript]=useState(starter), [scenes,setScenes]=useState(()=>splitScript(starter));
  const [active,setActive]=useState(0), [voice,setVoice]=useState(true), [captions,setCaptions]=useState(true);
@@ -38,6 +39,8 @@ function App(){
  const current=scenes[active]||scenes[0];
  const sceneActionsRef=useRef([]);
  sceneActionsRef.current=scenes.map(item=>classifyAction(item.text));
+ const sceneExpressionsRef=useRef([]);
+ sceneExpressionsRef.current=scenes.map(item=>classifyExpression(item.text));
  useEffect(()=>{activeRef.current=active;},[active]);
  useEffect(()=>{playingRef.current=playing;},[playing]);
  const total=scenes.reduce((a,s)=>a+s.duration,0);
@@ -94,15 +97,17 @@ function App(){
      part(.2,.32,.8,hairColor,-.36,3.12,-.02);
      part(.2,.32,.8,hairColor,.36,3.12,-.02);
      // Face is on the camera-facing side (+Z)
-     part(.12,.12,.035,'#252525',-.19,2.82,.405);
-     part(.12,.12,.035,'#252525',.19,2.82,.405);
-     part(.25,.055,.04,'#8d4540',0,2.57,.41);
+     const leftEye=part(.12,.12,.035,'#252525',-.19,2.82,.405);
+     const rightEye=part(.12,.12,.035,'#252525',.19,2.82,.405);
+     const mouth=part(.25,.055,.04,'#8d4540',0,2.57,.41);
+     const leftBrow=part(.2,.045,.045,hairColor,-.19,2.98,.415);
+     const rightBrow=part(.2,.045,.045,hairColor,.19,2.98,.415);
      // Shoes
      part(.55,.22,.72,'#20242c',-.27,.11,.06);part(.55,.22,.72,'#20242c',.27,.11,.06);
      // Simple shoulder detail
      part(.26,.25,.62,'#ffffff',-.25,1.95,.015,{roughness:.8});
      part(.26,.25,.62,'#ffffff',.25,1.95,.015,{roughness:.8});
-     return {group,leftArm,rightArm};
+     return {group,leftArm,rightArm,leftEye,rightEye,mouth,leftBrow,rightBrow};
    };
    const leadCharacter=character(-1.15,7,'#2878d0','#30231e','#c98f68',1.35);
    const friendCharacter=character(2.05,8.5,'#bd4e56','#382a20','#e0ad83',1.2);
@@ -214,6 +219,18 @@ function App(){
        lead.leftArm.rotation.z=Math.sin(elapsed*2.8)*.16-.15;
        lead.rightArm.rotation.z=-Math.sin(elapsed*2.8)*.16+.15;
      }
+     const expression=sceneExpressionsRef.current[idx]||'neutral';
+     const setFace=(c,kind,talking=false)=>{
+       c.mouth.scale.y=kind==='surprised'?2.8:kind==='sad'?.65:kind==='happy'?1.7:1;
+       c.mouth.scale.x=kind==='happy'?1.35:kind==='scared'?1.2:1;
+       c.leftEye.scale.y=kind==='scared'||kind==='surprised'?1.65:kind==='angry'?.78:1;
+       c.rightEye.scale.y=c.leftEye.scale.y;
+       c.leftBrow.rotation.z=kind==='angry'?.28:kind==='scared'?-.18:kind==='sad'?.2:0;
+       c.rightBrow.rotation.z=kind==='angry'?.28:kind==='scared'?.18:kind==='sad'?-.2:0;
+       if(talking)c.mouth.scale.y=1.1+Math.abs(Math.sin(elapsed*10))*.95;
+     };
+     setFace(lead,expression,action==='talk'&&playingRef.current);
+     setFace(other,action==='turn'?'surprised':'neutral',false);
      controls.update();
      renderer.render(scene,camera);
    };
