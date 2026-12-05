@@ -62,6 +62,37 @@ function App(){
    const mat=(color,roughness=.9)=>new THREE.MeshStandardMaterial({color,roughness});
    const grass=mat('#79b957'), road=mat('#343b43'), sidewalk=mat('#c8c8bd'), white=mat('#f4f0df'), dark=mat('#303945');
    const ground=new THREE.Mesh(new THREE.PlaneGeometry(220,220),grass);ground.rotation.x=-Math.PI/2;ground.receiveShadow=true;scene.add(ground);
+
+   // Procedural block-style story characters, visible in both preview and canvas export.
+   const character=(x,z,shirtColor,hairColor,skinColor,scale=1)=>{
+     const group=new THREE.Group();group.position.set(x,0,z);group.scale.setScalar(scale);scene.add(group);
+     const part=(w,h,d,color,px,py,pz,materialOptions={})=>{const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color,...materialOptions}));mesh.position.set(px,py,pz);mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);return mesh;};
+     // legs, torso, arms and square head
+     part(.48,.95,.5,'#26364d',-.27,.55,0);part(.48,.95,.5,'#26364d',.27,.55,0);
+     part(1.12,1.25,.58,shirtColor,0,1.65,0);
+     const leftArm=part(.38,1.15,.42,shirtColor,-.77,1.66,0);
+     const rightArm=part(.38,1.15,.42,shirtColor,.77,1.66,0);
+     part(.82,.9,.78,skinColor,0,2.75,0);
+     // Hair cap and side locks
+     part(.9,.24,.86,hairColor,0,3.27,-.02);
+     part(.2,.32,.8,hairColor,-.36,3.12,-.02);
+     part(.2,.32,.8,hairColor,.36,3.12,-.02);
+     // Face is on the camera-facing side (+Z)
+     part(.12,.12,.035,'#252525',-.19,2.82,.405);
+     part(.12,.12,.035,'#252525',.19,2.82,.405);
+     part(.25,.055,.04,'#8d4540',0,2.57,.41);
+     // Shoes
+     part(.55,.22,.72,'#20242c',-.27,.11,.06);part(.55,.22,.72,'#20242c',.27,.11,.06);
+     // Simple shoulder detail
+     part(.26,.25,.62,'#ffffff',-.25,1.95,.015,{roughness:.8});
+     part(.26,.25,.62,'#ffffff',.25,1.95,.015,{roughness:.8});
+     return {group,leftArm,rightArm};
+   };
+   const leadCharacter=character(-1.15,7,'#2878d0','#30231e','#c98f68',1.35);
+   const friendCharacter=character(2.05,8.5,'#bd4e56','#382a20','#e0ad83',1.2);
+   // A small character nameplate-style marker in the environment.
+   const characterLight=new THREE.PointLight(0xffffff,.35,12);characterLight.position.set(0,5,7);scene.add(characterLight);
+
    const box=(w,h,d,material,x,y,z,cast=true)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);m.position.set(x,y,z);m.castShadow=cast;m.receiveShadow=true;scene.add(m);return m;};
    // A connected town grid: two crossing roads with sidewalks and lane markings.
    box(15,.08,190,road,0,.05,0,false);box(190,.08,15,road,0,.06,0,false);
