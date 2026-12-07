@@ -105,6 +105,14 @@ function App(){
      const leftEye=headPart(.16,.17,.07,'#171717',-.19,.08,.435);
      const rightEye=headPart(.16,.17,.07,'#171717',.19,.08,.435);
      const mouth=headPart(.3,.1,.07,'#542323',0,-.19,.445);
+     // Separate curved smile line so happiness reads clearly at small video sizes.
+     const smileCurve=new THREE.CatmullRomCurve3([
+       new THREE.Vector3(-.25,-.20,.455),new THREE.Vector3(-.14,-.27,.47),
+       new THREE.Vector3(0,-.30,.475),new THREE.Vector3(.14,-.27,.47),
+       new THREE.Vector3(.25,-.20,.455)
+     ]);
+     const smile=new THREE.Mesh(new THREE.TubeGeometry(smileCurve,18,.022,6,false),new THREE.MeshStandardMaterial({color:'#542323'}));
+     smile.visible=false;headGroup.add(smile);
      const leftBrow=headPart(.23,.075,.07,hairColor,-.19,.27,.44);
      const rightBrow=headPart(.23,.075,.07,hairColor,.19,.27,.44);
      // Shoes
@@ -112,7 +120,7 @@ function App(){
      // Simple shoulder detail
      part(.26,.25,.62,'#ffffff',-.25,1.95,.015,{roughness:.8});
      part(.26,.25,.62,'#ffffff',.25,1.95,.015,{roughness:.8});
-     return {group,leftArm,rightArm,headGroup,leftEye,rightEye,mouth,leftBrow,rightBrow};
+     return {group,leftArm,rightArm,headGroup,leftEye,rightEye,mouth,smile,leftBrow,rightBrow};
    };
    const leadCharacter=character(-1.15,7,'#2878d0','#30231e','#c98f68',1.35);
    const friendCharacter=character(2.05,8.5,'#bd4e56','#382a20','#e0ad83',1.2);
@@ -234,6 +242,7 @@ function App(){
      const expression=sceneExpressionsRef.current[idx]||'neutral';
      if(expression!=='neutral' && action!=='turn'){lead.group.rotation.y=0;other.group.rotation.y=0;}
      const setFace=(c,kind,talking=false)=>{
+       c.mouth.visible=true;c.smile.visible=false;
        c.mouth.scale.set(1,1,1);c.mouth.position.y=-.19;c.mouth.rotation.z=0;
        c.leftEye.scale.set(1,1,1);c.rightEye.scale.set(1,1,1);
        c.leftBrow.scale.set(1,1,1);c.rightBrow.scale.set(1,1,1);
@@ -252,7 +261,7 @@ function App(){
          c.leftBrow.rotation.z=-.48;c.rightBrow.rotation.z=.48;
        }else if(kind==='happy'){
          // Cheerful, relaxed face: open eyes and a broad, gentle smile line.
-         c.mouth.scale.set(1.8,.42,1);c.mouth.position.y=-.20;
+         c.mouth.visible=false;c.smile.visible=true;
          c.leftEye.scale.y=1.05;c.rightEye.scale.y=1.05;
          c.leftBrow.position.y=.27;c.rightBrow.position.y=.27;
        }else if(kind==='sad'){
