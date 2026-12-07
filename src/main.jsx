@@ -103,7 +103,8 @@ function App(){
      const group=new THREE.Group();group.position.set(x,0,z);group.scale.setScalar(scale);scene.add(group);
      const part=(w,h,d,color,px,py,pz,materialOptions={})=>{const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color,...materialOptions}));mesh.position.set(px,py,pz);mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);return mesh;};
      // legs, torso, arms and square head
-     part(.48,.95,.5,'#26364d',-.27,.55,0);part(.48,.95,.5,'#26364d',.27,.55,0);
+     const leftLeg=part(.48,.95,.5,'#26364d',-.27,.55,0);
+     const rightLeg=part(.48,.95,.5,'#26364d',.27,.55,0);
      part(1.12,1.25,.58,shirtColor,0,1.65,0);
      const leftArm=part(.38,1.15,.42,shirtColor,-.77,1.66,0);
      const rightArm=part(.38,1.15,.42,shirtColor,.77,1.66,0);
@@ -136,7 +137,7 @@ function App(){
      // Simple shoulder detail
      part(.26,.25,.62,'#ffffff',-.25,1.95,.015,{roughness:.8});
      part(.26,.25,.62,'#ffffff',.25,1.95,.015,{roughness:.8});
-     return {group,leftArm,rightArm,headGroup,leftEye,rightEye,mouth,smile,leftBrow,rightBrow};
+     return {group,leftArm,rightArm,leftLeg,rightLeg,headGroup,leftEye,rightEye,mouth,smile,leftBrow,rightBrow};
    };
    const leadCharacter=character(-1.15,7,'#2878d0','#30231e','#c98f68',1.35);
    const friendCharacter=character(2.05,8.5,'#bd4e56','#382a20','#e0ad83',1.2);
@@ -229,20 +230,33 @@ function App(){
      const lead=characters[0],other=characters[1];
      const completedActions=actionSequence.slice(0,actionIndex+1);
      const leadTarget=basePositions[0].clone(),otherTarget=basePositions[1].clone();
-     if(completedActions.includes('approach')){leadTarget.x=0.35;leadTarget.z=7.8;}
-     if(completedActions.includes('walk')){leadTarget.x=basePositions[0].x+1.8;leadTarget.z=basePositions[0].z-.7;}
-     if(completedActions.includes('run')){leadTarget.x=basePositions[0].x-3.8;leadTarget.z=basePositions[0].z+1.2;}
+     const lastMove=[...completedActions].reverse().find(a=>['approach','walk','run'].includes(a));
+     if(lastMove==='approach'){leadTarget.x=.35;leadTarget.z=7.8;}
+     else if(lastMove==='walk'){leadTarget.x=basePositions[0].x+1.8;leadTarget.z=basePositions[0].z-.7;}
+     else if(lastMove==='run'){leadTarget.x=basePositions[0].x-3.8;leadTarget.z=basePositions[0].z+1.2;}
      if(completedActions.includes('appear-behind')){otherTarget.x=leadTarget.x+.25;otherTarget.z=leadTarget.z-1.45;}
-     lead.group.position.lerp(leadTarget,playingRef.current?.045:.14);
-     other.group.position.lerp(otherTarget,playingRef.current?.045:.14);
-     const moving=['approach','walk','run'].includes(action);
-     const speed=action==='run'?10:5;
-     const stride=moving&&playingRef.current?Math.sin(elapsed*speed):0;
-     lead.group.position.y=basePositions[0].y+(moving&&playingRef.current?Math.abs(stride)*.12:0);
+     const activeMove=['approach','walk','run'].includes(action);
+     const moveSpeed=action==='run'?10:action==='approach'?4.2:3.2;
+     const stride=activeMove&&playingRef.current?Math.sin(elapsed*moveSpeed):0;
+     const moveBlend=activeMove&&playingRef.current?1:0;
+     lead.group.position.x=THREE.MathUtils.damp(lead.group.position.x,leadTarget.x,activeMove?2.2:5,1/60);
+     lead.group.position.z=THREE.MathUtils.damp(lead.group.position.z,leadTarget.z,activeMove?2.2:5,1/60);
+     other.group.position.x=THREE.MathUtils.damp(other.group.position.x,otherTarget.x,3.5,1/60);
+     other.group.position.z=THREE.MathUtils.damp(other.group.position.z,otherTarget.z,3.5,1/60);
+     lead.group.position.y=basePositions[0].y+(moveBlend?Math.abs(stride)*.09:0);
      other.group.position.y=basePositions[1].y;
-     lead.leftArm.rotation.z=stride*.42;
-     lead.rightArm.rotation.z=-stride*.42;
+     // Full-body gait: opposite arm and leg swings, with a gentle idle breathing motion.
+     const gait=activeMove&&playingRef.current?stride:0;
+     lead.leftArm.rotation.x=0;lead.rightArm.rotation.x=0;
+     lead.leftArm.rotation.z=gait*.62;
+     lead.rightArm.rotation.z=-gait*.62;
+     lead.leftLeg.rotation.x=-gait*.48;
+     lead.rightLeg.rotation.x=gait*.48;
      other.leftArm.rotation.z=0;other.rightArm.rotation.z=0;
+     other.leftLeg.rotation.x=0;other.rightLeg.rotation.x=0;
+     const idleBreath=playingRef.current?Math.sin(elapsed*2.1)*.018:0;
+     lead.headGroup.position.y=2.75+idleBreath;
+     other.headGroup.position.y=2.75+Math.sin(elapsed*1.7)*.012;
      const faceTarget=(character,from,to)=>{
        const dx=to.x-from.x,dz=to.z-from.z;
        const yaw=Math.atan2(dx,dz);
