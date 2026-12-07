@@ -264,28 +264,21 @@ function App(){
      };
      if(action==='other-turn'||action==='turn'){
        faceTarget(other,other.group.position,lead.group.position);
-       lead.group.rotation.y+=(0-lead.group.rotation.y)*.04;
      }else if(action==='lead-turn'){
        faceTarget(lead,lead.group.position,other.group.position);
-       other.group.rotation.y+=(0-other.group.rotation.y)*.04;
      }else if(action==='look'){
        faceTarget(lead,lead.group.position,other.group.position);
      }else if(action==='appear-behind'){
        faceTarget(other,other.group.position,lead.group.position);
-     }else{
-       lead.group.rotation.y+=(0-lead.group.rotation.y)*.04;
-       other.group.rotation.y+=(0-other.group.rotation.y)*.04;
+     }else if(activeMove){
+       const mover=leadTarget.clone();mover.y=lead.group.position.y;
+       faceTarget(lead,lead.group.position,mover);
      }
      if(action==='talk'){
        lead.leftArm.rotation.z=Math.sin(elapsed*2.8)*.16-.15;
        lead.rightArm.rotation.z=-Math.sin(elapsed*2.8)*.16+.15;
      }
-     if(action!=='turn'&&emotionNow!=='neutral'){
-       lead.group.rotation.y=0;
-       other.group.rotation.y=0;
-     }
      const expression=sceneExpressionsRef.current[idx]||'neutral';
-     if(expression!=='neutral' && action!=='turn'){lead.group.rotation.y=0;other.group.rotation.y=0;}
      const setFace=(c,kind,talking=false)=>{
        c.mouth.visible=true;c.smile.visible=false;
        c.mouth.scale.set(1,1,1);c.mouth.position.y=-.19;c.mouth.rotation.z=0;
