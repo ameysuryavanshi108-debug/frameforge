@@ -20,6 +20,8 @@ function splitScript(s) {
 function classifyAction(text){
  const t=text.toLowerCase();
  if(/\b(behind me|behind him|behind her|behind them)\b/.test(t))return 'appear-behind';
+ if(/\b(i looked back|i turned around|i turned back|looked back at the noob|looked back at him)\b/.test(t))return 'lead-turn';
+ if(/\b(he slowly turned|he turned|the noob turned|turned toward me|turned to face me)\b/.test(t))return 'other-turn';
  if(/\b(turn(ed)?|turned around|look(ed)? back|face(d)?|facing)\b/.test(t))return 'turn';
  if(/\b(walk(ed|ing)? up|approach(ed|ing)?|came closer|move(d|s)? closer)\b/.test(t))return 'approach';
  if(/\b(run|ran|running|flee|escaped|chased|chase)\b/.test(t))return 'run';
@@ -124,6 +126,8 @@ function App(){
    };
    const leadCharacter=character(-1.15,7,'#2878d0','#30231e','#c98f68',1.35);
    const friendCharacter=character(2.05,8.5,'#bd4e56','#382a20','#e0ad83',1.2);
+   // The mysterious noob has a deliberately blank face throughout this story.
+   [friendCharacter.leftEye,friendCharacter.rightEye,friendCharacter.mouth,friendCharacter.smile,friendCharacter.leftBrow,friendCharacter.rightBrow].forEach(feature=>{feature.visible=false;});
    const characters=[leadCharacter,friendCharacter];
    const basePositions=characters.map(c=>c.group.position.clone());
    const actionPositions=[new THREE.Vector3(-1.15,0,7),new THREE.Vector3(2.05,0,8.5)];
@@ -209,7 +213,7 @@ function App(){
      if(action==='approach'){leadTarget.x=0.35;leadTarget.z=7.8;}
      if(action==='walk'){leadTarget.x=basePositions[0].x+1.8;leadTarget.z=basePositions[0].z-.7;}
      if(action==='run'){leadTarget.x=basePositions[0].x-3.8;leadTarget.z=basePositions[0].z+1.2;}
-     if(action==='appear-behind'){otherTarget.x=leadTarget.x;otherTarget.z=leadTarget.z-1.45;}
+     if(action==='appear-behind'){otherTarget.x=leadTarget.x+.25;otherTarget.z=leadTarget.z-1.45;}
      lead.group.position.lerp(leadTarget,playingRef.current?.045:.14);
      other.group.position.lerp(otherTarget,playingRef.current?.045:.14);
      const moving=['approach','walk','run'].includes(action);
@@ -220,16 +224,24 @@ function App(){
      lead.leftArm.rotation.z=stride*.42;
      lead.rightArm.rotation.z=-stride*.42;
      other.leftArm.rotation.z=0;other.rightArm.rotation.z=0;
-     if(action==='turn'){
-       const targetRotation=idx%2===0?Math.PI:0;
-       other.group.rotation.y+=(targetRotation-other.group.rotation.y)*.055;
+     const faceTarget=(character,from,to)=>{
+       const dx=to.x-from.x,dz=to.z-from.z;
+       const yaw=Math.atan2(dx,dz);
+       character.group.rotation.y+=Math.atan2(Math.sin(yaw-character.group.rotation.y),Math.cos(yaw-character.group.rotation.y))*.07;
+     };
+     if(action==='other-turn'||action==='turn'){
+       faceTarget(other,other.group.position,lead.group.position);
+       lead.group.rotation.y+=(0-lead.group.rotation.y)*.04;
+     }else if(action==='lead-turn'){
+       faceTarget(lead,lead.group.position,other.group.position);
+       other.group.rotation.y+=(0-other.group.rotation.y)*.04;
      }else if(action==='look'){
-       lead.group.rotation.y+=(Math.PI*.5-lead.group.rotation.y)*.05;
+       faceTarget(lead,lead.group.position,other.group.position);
      }else if(action==='appear-behind'){
-       other.group.rotation.y+=(Math.PI-other.group.rotation.y)*.05;
+       faceTarget(other,other.group.position,lead.group.position);
      }else{
        lead.group.rotation.y+=(0-lead.group.rotation.y)*.04;
-       if(action!=='turn')other.group.rotation.y+=(0-other.group.rotation.y)*.04;
+       other.group.rotation.y+=(0-other.group.rotation.y)*.04;
      }
      if(action==='talk'){
        lead.leftArm.rotation.z=Math.sin(elapsed*2.8)*.16-.15;
@@ -273,7 +285,7 @@ function App(){
        if(talking){c.mouth.scale.y=Math.max(c.mouth.scale.y,1.15+Math.abs(Math.sin(elapsed*10))*1.05);}
      };
      setFace(lead,expression,action==='talk'&&playingRef.current);
-     setFace(other,action==='turn'?'surprised':'neutral',false);
+     // Keep the red noob faceless; only the blue narrator character emotes.
      // Subtle periodic blinks and small eye glances keep faces alive without dance-like motion.
      characters.forEach((c,i)=>{
        const blinkPhase=(elapsed+i*1.35)%4.1;
