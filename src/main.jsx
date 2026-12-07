@@ -285,7 +285,8 @@ function App(){
        if(talking){c.mouth.scale.y=Math.max(c.mouth.scale.y,1.15+Math.abs(Math.sin(elapsed*10))*1.05);}
      };
      setFace(lead,expression,action==='talk'&&playingRef.current);
-     // Keep the red noob faceless; only the blue narrator character emotes.
+     // Enforce the red noob's blank face every frame, regardless of script or animation state.
+     [other.leftEye,other.rightEye,other.mouth,other.smile,other.leftBrow,other.rightBrow].forEach(feature=>{feature.visible=false;});
      // Subtle periodic blinks and small eye glances keep faces alive without dance-like motion.
      characters.forEach((c,i)=>{
        const blinkPhase=(elapsed+i*1.35)%4.1;
