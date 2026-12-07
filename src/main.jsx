@@ -234,15 +234,33 @@ function App(){
      const expression=sceneExpressionsRef.current[idx]||'neutral';
      if(expression!=='neutral' && action!=='turn'){lead.group.rotation.y=0;other.group.rotation.y=0;}
      const setFace=(c,kind,talking=false)=>{
-       c.mouth.scale.set(1,1,1);c.leftEye.scale.set(1,1,1);c.rightEye.scale.set(1,1,1);
-       c.leftBrow.rotation.z=0;c.rightBrow.rotation.z=0;c.leftBrow.position.y=.27;c.rightBrow.position.y=.27;
-       if(kind==='surprised'){c.mouth.scale.set(1.15,3.1,1);c.leftEye.scale.y=1.65;c.rightEye.scale.y=1.65;c.leftBrow.position.y=.30;c.rightBrow.position.y=.30;}
-       else if(kind==='scared'){c.mouth.scale.set(1.25,2.5,1);c.leftEye.scale.y=1.9;c.rightEye.scale.y=1.9;c.leftBrow.position.y=.32;c.rightBrow.position.y=.32;}
-       else if(kind==='angry'){c.mouth.scale.y=.8;c.leftBrow.rotation.z=.3;c.rightBrow.rotation.z=-.3;}
-       else if(kind==='happy'){c.mouth.scale.set(1.45,1.8,1);c.leftEye.scale.y=.75;c.rightEye.scale.y=.75;}
-       else if(kind==='sad'){c.mouth.scale.y=.65;c.leftBrow.rotation.z=.2;c.rightBrow.rotation.z=-.2;}
-       else {c.leftBrow.position.y=.27;c.rightBrow.position.y=.27;}
-       if(talking){c.mouth.scale.y=1.2+Math.abs(Math.sin(elapsed*10))*1.8;}
+       c.mouth.scale.set(1,1,1);c.mouth.position.y=-.19;c.mouth.rotation.z=0;
+       c.leftEye.scale.set(1,1,1);c.rightEye.scale.set(1,1,1);
+       c.leftBrow.scale.set(1,1,1);c.rightBrow.scale.set(1,1,1);
+       c.leftBrow.rotation.z=0;c.rightBrow.rotation.z=0;
+       c.leftBrow.position.y=.27;c.rightBrow.position.y=.27;
+       if(kind==='surprised'){
+         c.mouth.scale.set(1.35,3.4,1);c.leftEye.scale.y=2.05;c.rightEye.scale.y=2.05;
+         c.leftBrow.position.y=.39;c.rightBrow.position.y=.39;
+       }else if(kind==='scared'){
+         c.mouth.scale.set(1.15,2.35,1);c.leftEye.scale.y=2.25;c.rightEye.scale.y=2.25;
+         c.leftBrow.position.y=.35;c.rightBrow.position.y=.35;
+         c.leftBrow.scale.x=1.18;c.rightBrow.scale.x=1.18;
+       }else if(kind==='angry'){
+         c.mouth.scale.set(1.25,.65,1);c.leftEye.scale.y=.62;c.rightEye.scale.y=.62;
+         c.leftBrow.position.y=.23;c.rightBrow.position.y=.23;
+         c.leftBrow.rotation.z=-.48;c.rightBrow.rotation.z=.48;
+       }else if(kind==='happy'){
+         c.mouth.scale.set(1.75,.62,1);c.mouth.position.y=-.22;
+         c.leftEye.scale.y=.48;c.rightEye.scale.y=.48;
+         c.leftBrow.position.y=.30;c.rightBrow.position.y=.30;
+       }else if(kind==='sad'){
+         c.mouth.scale.set(.82,.7,1);c.mouth.position.y=-.25;
+         c.leftEye.scale.y=.78;c.rightEye.scale.y=.78;
+         c.leftBrow.position.y=.30;c.rightBrow.position.y=.30;
+         c.leftBrow.rotation.z=.42;c.rightBrow.rotation.z=-.42;
+       }
+       if(talking){c.mouth.scale.y=Math.max(c.mouth.scale.y,1.15+Math.abs(Math.sin(elapsed*10))*1.05);}
      };
      setFace(lead,expression,action==='talk'&&playingRef.current);
      setFace(other,action==='turn'?'surprised':'neutral',false);
