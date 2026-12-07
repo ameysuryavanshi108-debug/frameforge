@@ -214,6 +214,8 @@ function App(){
      {p:new THREE.Vector3(0,6,11),t:new THREE.Vector3(0,1.7,7)}
    ];
    const desiredPos=new THREE.Vector3(),desiredTarget=new THREE.Vector3();
+   let poseSceneIndex=-1;
+   const sceneLeadStart=new THREE.Vector3(),sceneOtherStart=new THREE.Vector3();
    const animate=()=>{
      frame=requestAnimationFrame(animate);
      const elapsed=clock.getElapsedTime(),idx=activeRef.current;
@@ -229,18 +231,23 @@ function App(){
      const action=playingRef.current?currentEvent.action:'idle';
      const activeTime=sceneElapsed;
      const lead=characters[0],other=characters[1];
+     if(idx!==poseSceneIndex){
+       poseSceneIndex=idx;
+       sceneLeadStart.copy(lead.group.position);
+       sceneOtherStart.copy(other.group.position);
+     }
      const completedActions=actionTimeline.filter(event=>sceneElapsed>=event.end).map(event=>event.action);
      if(playingRef.current&&currentEvent&&!completedActions.includes(currentEvent.action))completedActions.push(currentEvent.action);
-     const leadTarget=basePositions[0].clone(),otherTarget=basePositions[1].clone();
-     const towardX=basePositions[1].x-basePositions[0].x,towardZ=basePositions[1].z-basePositions[0].z;
+     const leadTarget=sceneLeadStart.clone(),otherTarget=sceneOtherStart.clone();
+     const towardX=sceneOtherStart.x-sceneLeadStart.x,towardZ=sceneOtherStart.z-sceneLeadStart.z;
      const towardLength=Math.max(.001,Math.hypot(towardX,towardZ));
      const nx=towardX/towardLength,nz=towardZ/towardLength;
      const lastMove=[...completedActions].reverse().find(a=>['approach','walk','run'].includes(a));
      if(lastMove==='approach'||lastMove==='walk'){
        const stopDistance=lastMove==='approach'?1.45:1.9;
-       leadTarget.set(basePositions[1].x-nx*stopDistance,0,basePositions[1].z-nz*stopDistance);
+       leadTarget.set(sceneOtherStart.x-nx*stopDistance,0,sceneOtherStart.z-nz*stopDistance);
      }else if(lastMove==='run'){
-       leadTarget.set(basePositions[0].x-nx*4.2,0,basePositions[0].z-nz*4.2);
+       leadTarget.set(sceneLeadStart.x-nx*4.2,0,sceneLeadStart.z-nz*4.2);
      }
      if(completedActions.includes('appear-behind')){otherTarget.set(lead.group.position.x-nx*1.5,0,lead.group.position.z-nz*1.5);}
      const activeMove=['approach','walk','run'].includes(action);
