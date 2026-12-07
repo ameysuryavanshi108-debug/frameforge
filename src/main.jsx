@@ -17,23 +17,27 @@ function splitScript(s) {
   const chunks = s.replace(/\r/g,'').split(/(?<=[.!?])\s+|\n+/).map(x=>x.trim()).filter(Boolean);
   return chunks.map((text,i)=>({id:crypto.randomUUID(),text, duration:Math.max(3,Math.min(7,Math.ceil(text.split(/\s+/).length/3.1))), color:palette[i%palette.length], title:`Scene ${i+1}`}));
 }
-function classifyActionSequence(text){
+function classifyActionSequence(text,duration=4){
  const t=text.toLowerCase();
  const found=[];
  const add=(re,action)=>{let m;const rx=new RegExp(re.source,re.flags.includes('g')?re.flags:re.flags+'g');while((m=rx.exec(t))!==null){found.push({at:m.index,action});if(!m[0].length)rx.lastIndex++;}};
  add(/\b(?:already )?standing behind (?:me|him|her|them)\b/g,'appear-behind');
  add(/\b(?:i )?(?:looked back|turned around|turned back)\b/g,'lead-turn');
  add(/\b(?:he|the noob) (?:slowly )?turned (?:toward|to face) me\b/g,'other-turn');
- add(/\b(?:walked|walking) up\b|\bapproached\b|\bcame closer\b|\bmoved closer\b/g,'approach');
+ add(/\b(?:walked|walking) (?:up|toward)\b|\bapproached\b|\bcame closer\b|\bmoved closer\b/g,'approach');
  add(/\b(?:ran|running|run|chased|chasing|fled|escaped)\b/g,'run');
- add(/\b(?:walked|walking|walk|stepped|went)(?!\s+up)\b/g,'walk');
+ add(/\b(?:walked|walking|walk|stepped|went)(?!\s+(?:up|toward))\b/g,'walk');
  add(/\b(?:asked|said|shouted|yelled|whispered|called|replied)\b/g,'talk');
  add(/\b(?:looked at|stared at|watched|saw|noticed)\b/g,'look');
  add(/\b(?:appeared|showed up)\b/g,'appear');
  found.sort((a,b)=>a.at-b.at);
- const actions=[];
- for(const item of found){if(!actions.length||actions[actions.length-1]!==item.action)actions.push(item.action);}
- return actions.length?actions:['idle'];
+ const unique=[];
+ for(const item of found){if(!unique.length||unique[unique.length-1].action!==item.action)unique.push(item);}
+ if(!unique.length)return [{action:'idle',start:0,end:duration}];
+ const weight={approach:1.8,walk:1.8,run:1.6,talk:1.25,'other-turn':1,'lead-turn':1,turn:1,look:.9,appear:1,'appear-behind':1.2};
+ const totalWeight=unique.reduce((sum,item)=>sum+(weight[item.action]||1),0);
+ let cursor=0;
+ return unique.map(item=>{const span=duration*(weight[item.action]||1)/totalWeight;const event={action:item.action,start:cursor,end:cursor+span};cursor+=span;return event;});
 }
 function classifyExpression(text){const t=text.toLowerCase();if(['terrified','scared','afraid','fear','panic','horror','scream','do not let him','ran away','chased','behind me'].some(x=>t.includes(x)))return 'scared';if(['surprised','shocked','suddenly','gasp','blank face','completely blank','could not believe','couldn\'t believe','no username','appeared'].some(x=>t.includes(x)))return 'surprised';if(['angry','furious','mad','annoyed','rage'].some(x=>t.includes(x)))return 'angry';if(['happy','smiled','laugh','excited','joy'].some(x=>t.includes(x)))return 'happy';if(['sad','cry','upset','disappointed'].some(x=>t.includes(x)))return 'sad';return 'neutral';}
 function App(){
@@ -44,7 +48,7 @@ function App(){
  const canvasRef=useRef(null), viewportRef=useRef(null), timerRef=useRef(null), recorderRef=useRef(null), chunksRef=useRef([]), activeRef=useRef(0), playingRef=useRef(false);
  const current=scenes[active]||scenes[0];
  const sceneActionsRef=useRef([]);
- sceneActionsRef.current=scenes.map(item=>classifyActionSequence(item.text));
+ sceneActionsRef.current=scenes.map(item=>classifyActionSequence(item.text,item.duration));
  const sceneDurationsRef=useRef([]);
  sceneDurationsRef.current=scenes.map(item=>item.duration);
  const sceneStartTimeRef=useRef(Date.now());
@@ -220,29 +224,35 @@ function App(){
      desiredTarget.copy(shot.t);
      if(emotionNow!=='neutral')desiredTarget.set(0.4,1.85,7.5);
      controls.target.lerp(desiredTarget,playingRef.current ? .035 : .1);
-     const actionSequence=sceneActionsRef.current[idx]||['idle'];
-     const sceneDuration=sceneDurationsRef.current[idx]||4;
+     const actionTimeline=sceneActionsRef.current[idx]||[{action:'idle',start:0,end:4}];
      const sceneElapsed=playingRef.current?Math.max(0,(Date.now()-sceneStartTimeRef.current)/1000):0;
-     const actionSlot=sceneDuration/Math.max(1,actionSequence.length);
-     const actionIndex=Math.min(actionSequence.length-1,Math.floor(sceneElapsed/Math.max(.8,actionSlot)));
-     const action=actionSequence[actionIndex]||'idle';
+     const currentEvent=actionTimeline.find(event=>sceneElapsed>=event.start&&sceneElapsed<event.end)||actionTimeline[actionTimeline.length-1];
+     const action=playingRef.current?currentEvent.action:'idle';
      const activeTime=sceneElapsed;
      const lead=characters[0],other=characters[1];
-     const completedActions=actionSequence.slice(0,actionIndex+1);
+     const completedActions=actionTimeline.filter(event=>sceneElapsed>=event.end).map(event=>event.action);
+     if(playingRef.current&&currentEvent&&!completedActions.includes(currentEvent.action))completedActions.push(currentEvent.action);
      const leadTarget=basePositions[0].clone(),otherTarget=basePositions[1].clone();
+     const towardX=basePositions[1].x-basePositions[0].x,towardZ=basePositions[1].z-basePositions[0].z;
+     const towardLength=Math.max(.001,Math.hypot(towardX,towardZ));
+     const nx=towardX/towardLength,nz=towardZ/towardLength;
      const lastMove=[...completedActions].reverse().find(a=>['approach','walk','run'].includes(a));
-     if(lastMove==='approach'){leadTarget.x=.35;leadTarget.z=7.8;}
-     else if(lastMove==='walk'){leadTarget.x=basePositions[0].x+1.8;leadTarget.z=basePositions[0].z-.7;}
-     else if(lastMove==='run'){leadTarget.x=basePositions[0].x-3.8;leadTarget.z=basePositions[0].z+1.2;}
-     if(completedActions.includes('appear-behind')){otherTarget.x=leadTarget.x+.25;otherTarget.z=leadTarget.z-1.45;}
+     if(lastMove==='approach'||lastMove==='walk'){
+       const stopDistance=lastMove==='approach'?1.45:1.9;
+       leadTarget.set(basePositions[1].x-nx*stopDistance,0,basePositions[1].z-nz*stopDistance);
+     }else if(lastMove==='run'){
+       leadTarget.set(basePositions[0].x-nx*4.2,0,basePositions[0].z-nz*4.2);
+     }
+     if(completedActions.includes('appear-behind')){otherTarget.set(lead.group.position.x-nx*1.5,0,lead.group.position.z-nz*1.5);}
      const activeMove=['approach','walk','run'].includes(action);
-     const moveSpeed=action==='run'?10:action==='approach'?4.2:3.2;
-     const stride=activeMove&&playingRef.current?Math.sin(elapsed*moveSpeed):0;
+     const moveSpeed=action==='run'?10:action==='approach'?5.2:4.2;
+     const stride=activeMove&&playingRef.current?Math.sin(sceneElapsed*moveSpeed):0;
      const moveBlend=activeMove&&playingRef.current?1:0;
-     lead.group.position.x=THREE.MathUtils.damp(lead.group.position.x,leadTarget.x,activeMove?2.2:5,1/60);
-     lead.group.position.z=THREE.MathUtils.damp(lead.group.position.z,leadTarget.z,activeMove?2.2:5,1/60);
-     other.group.position.x=THREE.MathUtils.damp(other.group.position.x,otherTarget.x,3.5,1/60);
-     other.group.position.z=THREE.MathUtils.damp(other.group.position.z,otherTarget.z,3.5,1/60);
+     const movementBlend=activeMove&&playingRef.current?3.4:5.5;
+     lead.group.position.x=THREE.MathUtils.damp(lead.group.position.x,leadTarget.x,movementBlend,1/60);
+     lead.group.position.z=THREE.MathUtils.damp(lead.group.position.z,leadTarget.z,movementBlend,1/60);
+     other.group.position.x=THREE.MathUtils.damp(other.group.position.x,otherTarget.x,4.2,1/60);
+     other.group.position.z=THREE.MathUtils.damp(other.group.position.z,otherTarget.z,4.2,1/60);
      lead.group.position.y=basePositions[0].y+(moveBlend?Math.abs(stride)*.09:0);
      other.group.position.y=basePositions[1].y;
      // Full-body gait: opposite arm and leg swings, with a gentle idle breathing motion.
@@ -323,9 +333,9 @@ function App(){
        const glance=Math.sin(elapsed*.72+i*1.8)*.035;
        c.leftEye.position.x=-.19+glance;c.rightEye.position.x=.19+glance;
        const talking=playingRef.current&&action==='talk'&&i===0;
-       c.headGroup.rotation.y=(action==='turn'&&i===1?-.55:Math.sin(elapsed*.48+i*1.6)*.12)+(talking?Math.sin(elapsed*2)*.045:0);
-       c.headGroup.rotation.x=Math.sin(elapsed*.62+i*1.2)*.035;
-       c.headGroup.rotation.z=Math.sin(elapsed*.4+i)*.018;
+       c.headGroup.rotation.y=(talking?Math.sin(elapsed*2)*.045:0)+Math.sin(elapsed*.48+i*1.6)*.035;
+       c.headGroup.rotation.x=Math.sin(elapsed*.62+i*1.2)*.02;
+       c.headGroup.rotation.z=Math.sin(elapsed*.4+i)*.012;
      });
      controls.update();
      renderer.render(scene,camera);
