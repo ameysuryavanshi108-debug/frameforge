@@ -227,11 +227,12 @@ function App(){
      const action=actionSequence[actionIndex]||'idle';
      const activeTime=sceneElapsed;
      const lead=characters[0],other=characters[1];
+     const completedActions=actionSequence.slice(0,actionIndex+1);
      const leadTarget=basePositions[0].clone(),otherTarget=basePositions[1].clone();
-     if(action==='approach'){leadTarget.x=0.35;leadTarget.z=7.8;}
-     if(action==='walk'){leadTarget.x=basePositions[0].x+1.8;leadTarget.z=basePositions[0].z-.7;}
-     if(action==='run'){leadTarget.x=basePositions[0].x-3.8;leadTarget.z=basePositions[0].z+1.2;}
-     if(action==='appear-behind'){otherTarget.x=leadTarget.x+.25;otherTarget.z=leadTarget.z-1.45;}
+     if(completedActions.includes('approach')){leadTarget.x=0.35;leadTarget.z=7.8;}
+     if(completedActions.includes('walk')){leadTarget.x=basePositions[0].x+1.8;leadTarget.z=basePositions[0].z-.7;}
+     if(completedActions.includes('run')){leadTarget.x=basePositions[0].x-3.8;leadTarget.z=basePositions[0].z+1.2;}
+     if(completedActions.includes('appear-behind')){otherTarget.x=leadTarget.x+.25;otherTarget.z=leadTarget.z-1.45;}
      lead.group.position.lerp(leadTarget,playingRef.current?.045:.14);
      other.group.position.lerp(otherTarget,playingRef.current?.045:.14);
      const moving=['approach','walk','run'].includes(action);
