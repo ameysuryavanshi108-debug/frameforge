@@ -107,11 +107,16 @@ function App(){
      const group=new THREE.Group();group.position.set(x,0,z);group.scale.setScalar(scale);scene.add(group);
      const part=(w,h,d,color,px,py,pz,materialOptions={})=>{const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color,...materialOptions}));mesh.position.set(px,py,pz);mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);return mesh;};
      // legs, torso, arms and square head
-     const leftLeg=part(.48,.95,.5,'#26364d',-.27,.55,0);
-     const rightLeg=part(.48,.95,.5,'#26364d',.27,.55,0);
+     const limb=(w,h,d,color,px,py,pz)=>{
+       const pivot=new THREE.Group();pivot.position.set(px,py,pz);group.add(pivot);
+       const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color}));
+       mesh.position.y=-h/2;mesh.castShadow=true;mesh.receiveShadow=true;pivot.add(mesh);return pivot;
+     };
+     const leftLeg=limb(.48,.95,.5,'#26364d',-.27,1.02,0);
+     const rightLeg=limb(.48,.95,.5,'#26364d',.27,1.02,0);
      part(1.12,1.25,.58,shirtColor,0,1.65,0);
-     const leftArm=part(.38,1.15,.42,shirtColor,-.77,1.66,0);
-     const rightArm=part(.38,1.15,.42,shirtColor,.77,1.66,0);
+     const leftArm=limb(.38,1.15,.42,shirtColor,-.77,2.18,0);
+     const rightArm=limb(.38,1.15,.42,shirtColor,.77,2.18,0);
      // Pivoted head group lets the character glance and tilt naturally.
      const headGroup=new THREE.Group();headGroup.position.set(0,2.75,0);group.add(headGroup);
      const headPart=(w,h,d,color,px,py,pz)=>{
@@ -212,18 +217,12 @@ function App(){
    const animate=()=>{
      frame=requestAnimationFrame(animate);
      const elapsed=clock.getElapsedTime(),idx=activeRef.current;
-     const shot=cameraShots[idx%cameraShots.length];
-     const emotionNow=sceneExpressionsRef.current[idx]||'neutral';
-     desiredPos.copy(shot.p);
-     if(emotionNow!=='neutral'){desiredPos.set(0.5,6.8,23);}
-     if(playingRef.current){
-       desiredPos.x+=Math.sin(elapsed*.35)*1.8;
-       desiredPos.y+=Math.sin(elapsed*.55)*.65;
-     }
-     camera.position.lerp(desiredPos,playingRef.current ? .025 : .08);
-     desiredTarget.copy(shot.t);
-     if(emotionNow!=='neutral')desiredTarget.set(0.4,1.85,7.5);
-     controls.target.lerp(desiredTarget,playingRef.current ? .035 : .1);
+     const pairMidX=(characters[0].group.position.x+characters[1].group.position.x)*.5;
+     const pairMidZ=(characters[0].group.position.z+characters[1].group.position.z)*.5;
+     desiredTarget.set(pairMidX,1.65,pairMidZ);
+     desiredPos.set(pairMidX+.4,9.2,pairMidZ+21);
+     camera.position.lerp(desiredPos,playingRef.current?.055:.09);
+     controls.target.lerp(desiredTarget,playingRef.current?.075:.12);
      const actionTimeline=sceneActionsRef.current[idx]||[{action:'idle',start:0,end:4}];
      const sceneElapsed=playingRef.current?Math.max(0,(Date.now()-sceneStartTimeRef.current)/1000):0;
      const currentEvent=actionTimeline.find(event=>sceneElapsed>=event.start&&sceneElapsed<event.end)||actionTimeline[actionTimeline.length-1];
@@ -257,11 +256,12 @@ function App(){
      other.group.position.y=basePositions[1].y;
      // Full-body gait: opposite arm and leg swings, with a gentle idle breathing motion.
      const gait=activeMove&&playingRef.current?stride:0;
-     lead.leftArm.rotation.x=0;lead.rightArm.rotation.x=0;
-     lead.leftArm.rotation.z=gait*.62;
-     lead.rightArm.rotation.z=-gait*.62;
-     lead.leftLeg.rotation.x=-gait*.48;
-     lead.rightLeg.rotation.x=gait*.48;
+     lead.leftArm.rotation.x=-gait*.58;
+     lead.rightArm.rotation.x=gait*.58;
+     lead.leftArm.rotation.z=0;lead.rightArm.rotation.z=0;
+     lead.leftLeg.rotation.x=gait*.62;
+     lead.rightLeg.rotation.x=-gait*.62;
+     other.leftArm.rotation.x=0;other.rightArm.rotation.x=0;
      other.leftArm.rotation.z=0;other.rightArm.rotation.z=0;
      other.leftLeg.rotation.x=0;other.rightLeg.rotation.x=0;
      const idleBreath=playingRef.current?Math.sin(elapsed*2.1)*.018:0;
