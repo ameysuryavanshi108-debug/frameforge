@@ -21,15 +21,15 @@ function classifyActionSequence(text){
  const t=text.toLowerCase();
  const found=[];
  const add=(re,action)=>{let m;const rx=new RegExp(re.source,re.flags.includes('g')?re.flags:re.flags+'g');while((m=rx.exec(t))!==null){found.push({at:m.index,action});if(!m[0].length)rx.lastIndex++;}};
- add(/\\b(?:already )?standing behind (?:me|him|her|them)\\b/g,'appear-behind');
- add(/\\b(?:i )?(?:looked back|turned around|turned back)\\b/g,'lead-turn');
- add(/\\b(?:he|the noob) (?:slowly )?turned (?:toward|to face) me\\b/g,'other-turn');
- add(/\\b(?:walked|walking) up\\b|\\bapproached\\b|\\bcame closer\\b|\\bmoved closer\\b/g,'approach');
- add(/\\b(?:ran|running|run|chased|chasing|fled|escaped)\\b/g,'run');
- add(/\\b(?:walked|walking|walk|stepped|went)\\b/g,'walk');
- add(/\\b(?:asked|said|shouted|yelled|whispered|called|replied)\\b/g,'talk');
- add(/\\b(?:looked at|stared at|watched|saw|noticed)\\b/g,'look');
- add(/\\b(?:appeared|showed up)\\b/g,'appear');
+ add(/\b(?:already )?standing behind (?:me|him|her|them)\b/g,'appear-behind');
+ add(/\b(?:i )?(?:looked back|turned around|turned back)\b/g,'lead-turn');
+ add(/\b(?:he|the noob) (?:slowly )?turned (?:toward|to face) me\b/g,'other-turn');
+ add(/\b(?:walked|walking) up\b|\bapproached\b|\bcame closer\b|\bmoved closer\b/g,'approach');
+ add(/\b(?:ran|running|run|chased|chasing|fled|escaped)\b/g,'run');
+ add(/\b(?:walked|walking|walk|stepped|went)(?!\s+up)\b/g,'walk');
+ add(/\b(?:asked|said|shouted|yelled|whispered|called|replied)\b/g,'talk');
+ add(/\b(?:looked at|stared at|watched|saw|noticed)\b/g,'look');
+ add(/\b(?:appeared|showed up)\b/g,'appear');
  found.sort((a,b)=>a.at-b.at);
  const actions=[];
  for(const item of found){if(!actions.length||actions[actions.length-1]!==item.action)actions.push(item.action);}
