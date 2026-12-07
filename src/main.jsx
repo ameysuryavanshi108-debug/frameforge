@@ -251,9 +251,10 @@ function App(){
          c.leftBrow.position.y=.23;c.rightBrow.position.y=.23;
          c.leftBrow.rotation.z=-.48;c.rightBrow.rotation.z=.48;
        }else if(kind==='happy'){
-         c.mouth.scale.set(1.75,.62,1);c.mouth.position.y=-.22;
-         c.leftEye.scale.y=.48;c.rightEye.scale.y=.48;
-         c.leftBrow.position.y=.30;c.rightBrow.position.y=.30;
+         // Cheerful, relaxed face: open eyes and a broad, gentle smile line.
+         c.mouth.scale.set(1.8,.42,1);c.mouth.position.y=-.20;
+         c.leftEye.scale.y=1.05;c.rightEye.scale.y=1.05;
+         c.leftBrow.position.y=.27;c.rightBrow.position.y=.27;
        }else if(kind==='sad'){
          c.mouth.scale.set(.82,.7,1);c.mouth.position.y=-.25;
          c.leftEye.scale.y=.78;c.rightEye.scale.y=.78;
