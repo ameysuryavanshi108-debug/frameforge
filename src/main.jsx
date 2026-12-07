@@ -43,6 +43,13 @@ function App(){
  sceneActionsRef.current=scenes.map(item=>classifyAction(item.text));
  const sceneExpressionsRef=useRef([]);
  sceneExpressionsRef.current=scenes.map(item=>classifyExpression(item.text));
+ const sceneBlankFaceRef=useRef([]);
+ let blankFaceEstablished=false;
+ sceneBlankFaceRef.current=scenes.map(item=>{
+   const t=item.text.toLowerCase();
+   if(['completely blank','blank face','no face','faceless','without a face'].some(phrase=>t.includes(phrase)))blankFaceEstablished=true;
+   return blankFaceEstablished;
+ });
  useEffect(()=>{activeRef.current=active;},[active]);
  useEffect(()=>{playingRef.current=playing;},[playing]);
  const total=scenes.reduce((a,s)=>a+s.duration,0);
@@ -126,8 +133,7 @@ function App(){
    };
    const leadCharacter=character(-1.15,7,'#2878d0','#30231e','#c98f68',1.35);
    const friendCharacter=character(2.05,8.5,'#bd4e56','#382a20','#e0ad83',1.2);
-   // The mysterious noob has a deliberately blank face throughout this story.
-   [friendCharacter.leftEye,friendCharacter.rightEye,friendCharacter.mouth,friendCharacter.smile,friendCharacter.leftBrow,friendCharacter.rightBrow].forEach(feature=>{feature.visible=false;});
+   // Facial visibility is controlled by each script, not by character color.
    const characters=[leadCharacter,friendCharacter];
    const basePositions=characters.map(c=>c.group.position.clone());
    const actionPositions=[new THREE.Vector3(-1.15,0,7),new THREE.Vector3(2.05,0,8.5)];
@@ -285,8 +291,10 @@ function App(){
        if(talking){c.mouth.scale.y=Math.max(c.mouth.scale.y,1.15+Math.abs(Math.sin(elapsed*10))*1.05);}
      };
      setFace(lead,expression,action==='talk'&&playingRef.current);
-     // Enforce the red noob's blank face every frame, regardless of script or animation state.
-     [other.leftEye,other.rightEye,other.mouth,other.smile,other.leftBrow,other.rightBrow].forEach(feature=>{feature.visible=false;});
+     // Red character keeps a normal face unless the script explicitly establishes that it is blank.
+     const redFaceBlank=sceneBlankFaceRef.current[idx]||false;
+     [other.leftEye,other.rightEye,other.mouth,other.smile,other.leftBrow,other.rightBrow].forEach(feature=>{feature.visible=!redFaceBlank;});
+     if(!redFaceBlank)setFace(other,sceneExpressionsRef.current[idx]||'neutral',action==='talk'&&playingRef.current);
      // Subtle periodic blinks and small eye glances keep faces alive without dance-like motion.
      characters.forEach((c,i)=>{
        const blinkPhase=(elapsed+i*1.35)%4.1;
