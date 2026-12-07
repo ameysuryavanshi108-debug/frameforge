@@ -17,19 +17,23 @@ function splitScript(s) {
   const chunks = s.replace(/\r/g,'').split(/(?<=[.!?])\s+|\n+/).map(x=>x.trim()).filter(Boolean);
   return chunks.map((text,i)=>({id:crypto.randomUUID(),text, duration:Math.max(3,Math.min(7,Math.ceil(text.split(/\s+/).length/3.1))), color:palette[i%palette.length], title:`Scene ${i+1}`}));
 }
-function classifyAction(text){
+function classifyActionSequence(text){
  const t=text.toLowerCase();
- if(/\b(behind me|behind him|behind her|behind them)\b/.test(t))return 'appear-behind';
- if(/\b(i looked back|i turned around|i turned back|looked back at the noob|looked back at him)\b/.test(t))return 'lead-turn';
- if(/\b(he slowly turned|he turned|the noob turned|turned toward me|turned to face me)\b/.test(t))return 'other-turn';
- if(/\b(turn(ed)?|turned around|look(ed)? back|face(d)?|facing)\b/.test(t))return 'turn';
- if(/\b(walk(ed|ing)? up|approach(ed|ing)?|came closer|move(d|s)? closer)\b/.test(t))return 'approach';
- if(/\b(run|ran|running|flee|escaped|chased|chase)\b/.test(t))return 'run';
- if(/\b(walk|walked|walking|step(ped)?|went toward)\b/.test(t))return 'walk';
- if(/\b(ask(ed)?|said|shout(ed)?|yell(ed)?|whisper(ed)?|called)\b/.test(t))return 'talk';
- if(/\b(look(ed)? at|stare(d)?|watched|saw|noticed)\b/.test(t))return 'look';
- if(/\b(stand(ing)?|wait(ed|ing)?|stay(ed|ing)?)\b/.test(t))return 'idle';
- return 'idle';
+ const found=[];
+ const add=(re,action)=>{let m;const rx=new RegExp(re.source,re.flags.includes('g')?re.flags:re.flags+'g');while((m=rx.exec(t))!==null){found.push({at:m.index,action});if(!m[0].length)rx.lastIndex++;}};
+ add(/\\b(?:already )?standing behind (?:me|him|her|them)\\b/g,'appear-behind');
+ add(/\\b(?:i )?(?:looked back|turned around|turned back)\\b/g,'lead-turn');
+ add(/\\b(?:he|the noob) (?:slowly )?turned (?:toward|to face) me\\b/g,'other-turn');
+ add(/\\b(?:walked|walking) up\\b|\\bapproached\\b|\\bcame closer\\b|\\bmoved closer\\b/g,'approach');
+ add(/\\b(?:ran|running|run|chased|chasing|fled|escaped)\\b/g,'run');
+ add(/\\b(?:walked|walking|walk|stepped|went)\\b/g,'walk');
+ add(/\\b(?:asked|said|shouted|yelled|whispered|called|replied)\\b/g,'talk');
+ add(/\\b(?:looked at|stared at|watched|saw|noticed)\\b/g,'look');
+ add(/\\b(?:appeared|showed up)\\b/g,'appear');
+ found.sort((a,b)=>a.at-b.at);
+ const actions=[];
+ for(const item of found){if(!actions.length||actions[actions.length-1]!==item.action)actions.push(item.action);}
+ return actions.length?actions:['idle'];
 }
 function classifyExpression(text){const t=text.toLowerCase();if(['terrified','scared','afraid','fear','panic','horror','scream','do not let him','ran away','chased','behind me'].some(x=>t.includes(x)))return 'scared';if(['surprised','shocked','suddenly','gasp','blank face','completely blank','could not believe','couldn\'t believe','no username','appeared'].some(x=>t.includes(x)))return 'surprised';if(['angry','furious','mad','annoyed','rage'].some(x=>t.includes(x)))return 'angry';if(['happy','smiled','laugh','excited','joy'].some(x=>t.includes(x)))return 'happy';if(['sad','cry','upset','disappointed'].some(x=>t.includes(x)))return 'sad';return 'neutral';}
 function App(){
@@ -40,7 +44,10 @@ function App(){
  const canvasRef=useRef(null), viewportRef=useRef(null), timerRef=useRef(null), recorderRef=useRef(null), chunksRef=useRef([]), activeRef=useRef(0), playingRef=useRef(false);
  const current=scenes[active]||scenes[0];
  const sceneActionsRef=useRef([]);
- sceneActionsRef.current=scenes.map(item=>classifyAction(item.text));
+ sceneActionsRef.current=scenes.map(item=>classifyActionSequence(item.text));
+ const sceneDurationsRef=useRef([]);
+ sceneDurationsRef.current=scenes.map(item=>item.duration);
+ const sceneStartTimeRef=useRef(Date.now());
  const sceneExpressionsRef=useRef([]);
  sceneExpressionsRef.current=scenes.map(item=>classifyExpression(item.text));
  const sceneBlankFaceRef=useRef([]);
@@ -50,7 +57,7 @@ function App(){
    if(['completely blank','blank face','no face','faceless','without a face'].some(phrase=>t.includes(phrase)))blankFaceEstablished=true;
    return blankFaceEstablished;
  });
- useEffect(()=>{activeRef.current=active;},[active]);
+ useEffect(()=>{activeRef.current=active;sceneStartTimeRef.current=Date.now();},[active]);
  useEffect(()=>{playingRef.current=playing;},[playing]);
  const total=scenes.reduce((a,s)=>a+s.duration,0);
  const ratio=format==='9:16'?[360,640]:format==='16:9'?[640,360]:[500,500];
@@ -212,8 +219,13 @@ function App(){
      desiredTarget.copy(shot.t);
      if(emotionNow!=='neutral')desiredTarget.set(0.4,1.85,7.5);
      controls.target.lerp(desiredTarget,playingRef.current ? .035 : .1);
-     const action=sceneActionsRef.current[idx]||'idle';
-     const activeTime=playingRef.current ? (elapsed%8) : 0;
+     const actionSequence=sceneActionsRef.current[idx]||['idle'];
+     const sceneDuration=sceneDurationsRef.current[idx]||4;
+     const sceneElapsed=playingRef.current?Math.max(0,(Date.now()-sceneStartTimeRef.current)/1000):0;
+     const actionSlot=sceneDuration/Math.max(1,actionSequence.length);
+     const actionIndex=Math.min(actionSequence.length-1,Math.floor(sceneElapsed/Math.max(.8,actionSlot)));
+     const action=actionSequence[actionIndex]||'idle';
+     const activeTime=sceneElapsed;
      const lead=characters[0],other=characters[1];
      const leadTarget=basePositions[0].clone(),otherTarget=basePositions[1].clone();
      if(action==='approach'){leadTarget.x=0.35;leadTarget.z=7.8;}
@@ -313,7 +325,7 @@ function App(){
    animate();
    return ()=>{cancelAnimationFrame(frame);observer.disconnect();controls.dispose();renderer.dispose();scene.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose();}});if(renderer.domElement.parentNode===host)host.removeChild(renderer.domElement);canvasRef.current=null;};
  },[format]);
- const play=()=>{if(!scenes.length)return;if(playing){stop();return;}setPlaying(true);setStatus('Preview playing');let idx=active;const advance=()=>{if(idx>=scenes.length){stop();setStatus('Preview complete');return;}setActive(idx);if(voice)speak(scenes[idx].text);const d=scenes[idx].duration*1000;idx++;timerRef.current=setTimeout(advance,d);};advance();};
+ const play=()=>{if(!scenes.length)return;if(playing){stop();return;}setPlaying(true);setStatus('Preview playing');let idx=active;const advance=()=>{if(idx>=scenes.length){stop();setStatus('Preview complete');return;}sceneStartTimeRef.current=Date.now();setActive(idx);if(voice)speak(scenes[idx].text);const d=scenes[idx].duration*1000;idx++;timerRef.current=setTimeout(advance,d);};advance();};
  const exportVideo=async()=>{
    const c=canvasRef.current;if(!c)return;
    if(!c.captureStream||!window.MediaRecorder){setStatus('Video export is not supported in this browser');return;}
