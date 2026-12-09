@@ -45,6 +45,8 @@ function App(){
  const [active,setActive]=useState(0), [voice,setVoice]=useState(true), [captions,setCaptions]=useState(true);
  const [format,setFormat]=useState('9:16'), [playing,setPlaying]=useState(false), [status,setStatus]=useState('Ready to create');
  const [voiceName,setVoiceName]=useState('Default voice'), [rate,setRate]=useState(1);
+ const [leadColor,setLeadColor]=useState('#2878d0'),[friendColor,setFriendColor]=useState('#bd4e56');
+ const [audioTrack,setAudioTrack]=useState(null),[audioUrl,setAudioUrl]=useState('');
  const canvasRef=useRef(null), viewportRef=useRef(null), timerRef=useRef(null), recorderRef=useRef(null), chunksRef=useRef([]), activeRef=useRef(0), playingRef=useRef(false);
  const current=scenes[active]||scenes[0];
  const sceneActionsRef=useRef([]);
@@ -148,8 +150,8 @@ function App(){
      part(.26,.25,.62,'#ffffff',.25,1.95,.015,{roughness:.8});
      return {group,leftArm,rightArm,leftLeg,rightLeg,headGroup,leftEye,rightEye,mouth,smile,leftBrow,rightBrow};
    };
-   const leadCharacter=character(-1.15,7,'#2878d0','#30231e','#c98f68',1.35);
-   const friendCharacter=character(2.05,8.5,'#bd4e56','#382a20','#e0ad83',1.2);
+   const leadCharacter=character(-1.15,7,leadColor,'#30231e','#c98f68',1.35);
+   const friendCharacter=character(2.05,8.5,friendColor,'#382a20','#e0ad83',1.2);
    // Facial visibility is controlled by each script, not by character color.
    const characters=[leadCharacter,friendCharacter];
    const basePositions=characters.map(c=>c.group.position.clone());
@@ -221,8 +223,9 @@ function App(){
      const elapsed=clock.getElapsedTime(),idx=activeRef.current;
      const pairMidX=(characters[0].group.position.x+characters[1].group.position.x)*.5;
      const pairMidZ=(characters[0].group.position.z+characters[1].group.position.z)*.5;
-     desiredTarget.set(pairMidX,1.65,pairMidZ);
-     desiredPos.set(pairMidX+.4,9.2,pairMidZ+21);
+     const shot=cameraShots[idx%cameraShots.length];
+     desiredTarget.set(pairMidX+shot.t.x,shot.t.y,pairMidZ+shot.t.z-7);
+     desiredPos.set(pairMidX+shot.p.x,shot.p.y,pairMidZ+shot.p.z-7);
      camera.position.lerp(desiredPos,playingRef.current?.055:.09);
      controls.target.lerp(desiredTarget,playingRef.current?.075:.12);
      const actionTimeline=sceneActionsRef.current[idx]||[{action:'idle',start:0,end:4}];
@@ -349,17 +352,89 @@ function App(){
    };
    animate();
    return ()=>{cancelAnimationFrame(frame);observer.disconnect();controls.dispose();renderer.dispose();scene.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose();}});if(renderer.domElement.parentNode===host)host.removeChild(renderer.domElement);canvasRef.current=null;};
- },[format]);
+ },[format,leadColor,friendColor]);
  const play=()=>{if(!scenes.length)return;if(playing){stop();return;}setPlaying(true);setStatus('Preview playing');let idx=active;const advance=()=>{if(idx>=scenes.length){stop();setStatus('Preview complete');return;}sceneStartTimeRef.current=Date.now();setActive(idx);if(voice)speak(scenes[idx].text);const d=scenes[idx].duration*1000;idx++;timerRef.current=setTimeout(advance,d);};advance();};
  const exportVideo=async()=>{
-   const c=canvasRef.current;if(!c)return;
-   if(!c.captureStream||!window.MediaRecorder){setStatus('Video export is not supported in this browser');return;}
-   stop();setStatus('Rendering video…');setActive(0);
-   const stream=c.captureStream(30);let mime='video/webm;codecs=vp9';if(!MediaRecorder.isTypeSupported(mime))mime='video/webm';
-   const rec=new MediaRecorder(stream,{mimeType:mime});chunksRef.current=[];recorderRef.current=rec;
-   rec.ondataavailable=e=>{if(e.data.size)chunksRef.current.push(e.data);};
-   rec.onstop=()=>{const blob=new Blob(chunksRef.current,{type:mime});const url=URL.createObjectURL(blob);const a=document.createElement('a');a.href=url;a.download='frameforge-video.webm';a.click();URL.revokeObjectURL(url);stream.getTracks().forEach(t=>t.stop());setStatus('Video downloaded. Add narration audio in your editor for this MVP.');};
-   rec.start();let i=0;const step=()=>{if(i>=scenes.length){rec.stop();return;}setActive(i);i++;setTimeout(step,scenes[i-1].duration*1000);};step();
+   const sourceCanvas=canvasRef.current;
+   if(!sourceCanvas||!sourceCanvas.captureStream||!window.MediaRecorder){setStatus('Video export is not supported in this browser');return;}
+   if(!scenes.length){setStatus('Generate at least one scene before exporting');return;}
+   stop();setStatus('Preparing video export…');setActive(0);
+   const outputCanvas=document.createElement('canvas');
+   outputCanvas.width=sourceCanvas.width;outputCanvas.height=sourceCanvas.height;
+   const ctx=outputCanvas.getContext('2d');
+   if(!ctx){setStatus('Could not prepare the export canvas');return;}
+   let drawFrame=0;
+   const drawComposite=()=>{
+     ctx.clearRect(0,0,outputCanvas.width,outputCanvas.height);
+     ctx.drawImage(sourceCanvas,0,0,outputCanvas.width,outputCanvas.height);
+     const caption=scenes[activeRef.current]?.text||'';
+     if(captions&&caption){
+       const fontSize=Math.max(15,Math.round(outputCanvas.width*.038));
+       const lineHeight=fontSize*1.35;
+       const maxWidth=outputCanvas.width*.88;
+       ctx.font='600 '+fontSize+'px Arial, sans-serif';
+       const words=caption.split(/\\s+/);const lines=[];let line='';
+       for(const word of words){
+         const candidate=line?line+' '+word:word;
+         if(ctx.measureText(candidate).width>maxWidth&&line){lines.push(line);line=word;}else line=candidate;
+       }
+       if(line)lines.push(line);
+       const visibleLines=lines.slice(0,3);
+       if(lines.length>3)visibleLines[2]=visibleLines[2].replace(/[.!?…]*$/,'')+'…';
+       const boxHeight=visibleLines.length*lineHeight+fontSize*1.15;
+       const boxY=outputCanvas.height-boxHeight-outputCanvas.height*.055;
+       ctx.fillStyle='rgba(0,0,0,.76)';
+       ctx.fillRect(outputCanvas.width*.045,boxY,outputCanvas.width*.91,boxHeight);
+       ctx.fillStyle='#ffffff';ctx.textAlign='center';ctx.textBaseline='middle';
+       visibleLines.forEach((text,index)=>ctx.fillText(text,outputCanvas.width/2,boxY+fontSize*.62+index*lineHeight,maxWidth));
+     }
+     drawFrame=requestAnimationFrame(drawComposite);
+   };
+   drawComposite();
+   const stream=outputCanvas.captureStream(30);
+   let audioElement=null,audioContext=null,audioIncluded=false;
+   if(audioUrl){
+     try{
+       audioElement=new Audio(audioUrl);audioElement.preload='auto';
+       audioContext=new (window.AudioContext||window.webkitAudioContext)();
+       const source=audioContext.createMediaElementSource(audioElement);
+       const destination=audioContext.createMediaStreamDestination();
+       source.connect(destination);source.connect(audioContext.destination);
+       destination.stream.getAudioTracks().forEach(track=>stream.addTrack(track));
+       await audioContext.resume();await audioElement.play();audioIncluded=true;
+     }catch(error){
+       audioElement?.pause();audioElement=null;
+       if(audioContext){try{await audioContext.close();}catch{}audioContext=null;}
+       setStatus('Video will export without the uploaded audio on this browser');
+     }
+   }
+   const mimeTypes=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
+   const supportedMime=mimeTypes.find(type=>MediaRecorder.isTypeSupported(type));
+   const recorder=supportedMime?new MediaRecorder(stream,{mimeType:supportedMime}):new MediaRecorder(stream);
+   const outputType=recorder.mimeType||supportedMime||'video/webm';
+   chunksRef.current=[];recorderRef.current=recorder;
+   recorder.ondataavailable=e=>{if(e.data.size)chunksRef.current.push(e.data);};
+   recorder.onstop=async()=>{
+     cancelAnimationFrame(drawFrame);
+     const blob=new Blob(chunksRef.current,{type:outputType});
+     const url=URL.createObjectURL(blob);const a=document.createElement('a');
+     const extension=outputType.includes('mp4')?'mp4':'webm';
+     a.href=url;a.download='frameforge-video.'+extension;a.click();
+     setTimeout(()=>URL.revokeObjectURL(url),1500);
+     audioElement?.pause();
+     if(audioContext){try{await audioContext.close();}catch{}}
+     stream.getTracks().forEach(track=>track.stop());
+     setStatus('Export complete: subtitles included'+(audioIncluded?' · audio track included':' · no uploaded audio')+' · '+extension.toUpperCase());
+   };
+   recorder.onerror=()=>{cancelAnimationFrame(drawFrame);audioElement?.pause();stream.getTracks().forEach(track=>track.stop());setStatus('Export failed. Try a shorter video or another browser.');};
+   recorder.start(1000);
+   let index=0;
+   const advance=()=>{
+     if(index>=scenes.length){recorder.stop();return;}
+     setActive(index);index++;
+     timerRef.current=setTimeout(advance,scenes[index-1].duration*1000);
+   };
+   advance();
  };
  const voices=typeof speechSynthesis!=='undefined'?speechSynthesis.getVoices():[];
  return <div className="app">
@@ -373,9 +448,9 @@ function App(){
        {scenes.length===0?<div className="empty">Your scenes will appear here after you generate them.</div>:<div className="scene-list">{scenes.map((s,i)=><div className={`scene-row ${active===i?'selected':''}`} key={s.id} onClick={()=>setActive(i)}><div className="scene-thumb" style={{background:`linear-gradient(145deg,${s.color}66,#151a2a)`}}><span>{String(i+1).padStart(2,'0')}</span><div className="mini-avatar"/></div><div className="scene-info"><b>{s.title}</b><input value={s.text} onChange={e=>editScene(s.id,{text:e.target.value})} onClick={e=>e.stopPropagation()}/><small>{s.duration}s duration</small></div><button className="tiny-icon" title="Delete scene" onClick={e=>{e.stopPropagation();setScenes(old=>old.filter(x=>x.id!==s.id));setActive(0)}}><Trash2 size={14}/></button></div>)}</div>}
       </div>
      </div>
-     <div className="right-col"><div className="panel preview-panel"><div className="panel-head"><div className="panel-title"><span className="step">3</span><div><b>Video preview</b><small>Live scene preview</small></div></div><select value={format} onChange={e=>setFormat(e.target.value)}><option>9:16</option><option>16:9</option><option>1:1</option></select></div><div className="preview-stage" style={{aspectRatio:`${ratio[0]}/${ratio[1]}`}}><div ref={viewportRef} className="town-viewport"/>{captions&&current&&<div className="town-caption">{current.text}</div>}<div className="preview-overlay"><span className="live-dot"/> PREVIEW</div><button className="play-float" onClick={play}>{playing?<Pause size={19}/>:<Play size={19} fill="currentColor"/>}</button></div><div className="timeline"><div className="timeline-top"><span>SCENE {String(active+1).padStart(2,'0')} / {String(scenes.length).padStart(2,'0')}</span><span>{current?.duration||0}.0s</span></div><div className="track">{scenes.map((s,i)=><button key={s.id} onClick={()=>setActive(i)} className={i===active?'active':''} style={{flex:s.duration,background:i===active?'#7785ff':s.color}}/>)}</div></div><div className="render-settings"><div className="setting-row"><div className="setting-icon"><Mic2 size={16}/></div><div className="setting-copy"><b>AI voice narration</b><small>Uses your browser's built-in speech voice</small></div><label className="switch"><input type="checkbox" checked={voice} onChange={e=>setVoice(e.target.checked)}/><span/></label></div><div className="setting-row"><div className="setting-icon"><Captions size={16}/></div><div className="setting-copy"><b>Subtitles</b><small>On-screen script captions</small></div><label className="switch"><input type="checkbox" checked={captions} onChange={e=>setCaptions(e.target.checked)}/><span/></label></div><div className="voice-select"><label>VOICE</label><select value={voiceName} onChange={e=>setVoiceName(e.target.value)}><option>Default voice</option>{voices.map(v=><option key={v.name}>{v.name}</option>)}</select><label>SPEED</label><select value={rate} onChange={e=>setRate(Number(e.target.value))}><option value="0.8">0.8×</option><option value="1">1×</option><option value="1.15">1.15×</option><option value="1.3">1.3×</option></select></div></div><button className="btn export" onClick={exportVideo}><Download size={17}/> Export video <span>WEBM</span></button><div className="status"><span className="dot"/> {status}</div></div></div>
+     <div className="right-col"><div className="panel preview-panel"><div className="panel-head"><div className="panel-title"><span className="step">3</span><div><b>Video preview</b><small>Live scene preview</small></div></div><select value={format} onChange={e=>setFormat(e.target.value)}><option>9:16</option><option>16:9</option><option>1:1</option></select></div><div className="preview-stage" style={{aspectRatio:`${ratio[0]}/${ratio[1]}`}}><div ref={viewportRef} className="town-viewport"/>{captions&&current&&<div className="town-caption">{current.text}</div>}<div className="preview-overlay"><span className="live-dot"/> PREVIEW</div><button className="play-float" onClick={play}>{playing?<Pause size={19}/>:<Play size={19} fill="currentColor"/>}</button></div><div className="timeline"><div className="timeline-top"><span>SCENE {String(active+1).padStart(2,'0')} / {String(scenes.length).padStart(2,'0')}</span><span>{current?.duration||0}.0s</span></div><div className="track">{scenes.map((s,i)=><button key={s.id} onClick={()=>setActive(i)} className={i===active?'active':''} style={{flex:s.duration,background:i===active?'#7785ff':s.color}}/>)}</div></div><div className="render-settings"><div className="setting-row"><div className="setting-icon"><Mic2 size={16}/></div><div className="setting-copy"><b>AI voice narration</b><small>Uses your browser's built-in speech voice</small></div><label className="switch"><input type="checkbox" checked={voice} onChange={e=>setVoice(e.target.checked)}/><span/></label></div><div className="setting-row"><div className="setting-icon"><Captions size={16}/></div><div className="setting-copy"><b>Subtitles</b><small>On-screen script captions</small></div><label className="switch"><input type="checkbox" checked={captions} onChange={e=>setCaptions(e.target.checked)}/><span/></label></div><div className="voice-select"><label>VOICE</label><select value={voiceName} onChange={e=>setVoiceName(e.target.value)}><option>Default voice</option>{voices.map(v=><option key={v.name}>{v.name}</option>)}</select><label>SPEED</label><select value={rate} onChange={e=>setRate(Number(e.target.value))}><option value="0.8">0.8×</option><option value="1">1×</option><option value="1.15">1.15×</option><option value="1.3">1.3×</option></select></div><div className="studio-controls"><div className="outfit-row"><label>LEAD OUTFIT</label><select value={leadColor} onChange={e=>setLeadColor(e.target.value)}><option value="#2878d0">Blue</option><option value="#6d55c7">Purple</option><option value="#29976d">Green</option><option value="#d07835">Orange</option><option value="#333b4c">Black</option></select><label>FRIEND</label><select value={friendColor} onChange={e=>setFriendColor(e.target.value)}><option value="#bd4e56">Red</option><option value="#2878d0">Blue</option><option value="#6d55c7">Purple</option><option value="#29976d">Green</option><option value="#333b4c">Black</option></select></div><div className="audio-row"><label>VOICEOVER / MUSIC TRACK</label><input type="file" accept="audio/*" onChange={e=>{const file=e.target.files?.[0];if(file){if(audioUrl)URL.revokeObjectURL(audioUrl);setAudioTrack(file);setAudioUrl(URL.createObjectURL(file));setStatus('Audio track ready for export')}}}/>{audioTrack&&<div className="audio-file"><span>{audioTrack.name}</span><button className="text-btn" onClick={()=>{if(audioUrl)URL.revokeObjectURL(audioUrl);setAudioTrack(null);setAudioUrl('');setStatus('Uploaded audio removed')}}>Remove</button></div>}<small>Uploaded audio is mixed into the exported video when supported.</small></div></div></div><button className="btn export" onClick={exportVideo}><Download size={17}/> Export video <span>MP4 / WEBM</span></button><div className="status"><span className="dot"/> {status}</div></div></div>
     </div>
-    <div className="notice"><Sparkles size={16}/><div><b>Free-first workflow</b><p>Scene creation and speech use your browser. This MVP exports a silent WebM preview; narration playback is available separately. MP4 conversion and embedded AI voice are planned for the next version.</p></div></div>
+    <div className="notice"><Sparkles size={16}/><div><b>Free-first workflow</b><p>Camera shots now vary by scene. Exported subtitles are burned into the video, and an uploaded voiceover or music track can be mixed in when your browser supports audio capture. MP4 is used only when supported; otherwise FrameForge exports WebM. Browser speech playback remains preview-only.</p></div></div>
    </section>
   </main>
  </div>
