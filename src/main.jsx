@@ -2,7 +2,7 @@ import React, {useEffect, useMemo, useRef, useState} from 'react';
 import * as THREE from 'three';
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
 import {createRoot} from 'react-dom/client';
-import {WandSparkles, Film, Mic2, Captions, Download, Play, Pause, Plus, Trash2, ChevronDown, Clapperboard, Settings2, Sparkles, Volume2, RotateCcw, Check, Upload, Menu} from 'lucide-react';
+import {WandSparkles, Film, Mic2, Captions, Download, Play, Pause, Plus, Trash2, ChevronDown, ChevronUp, Clapperboard, Settings2, Sparkles, Volume2, RotateCcw, Check, Upload, Menu} from 'lucide-react';
 import './style.css';
 
 const starter = `I was playing Brookhaven at 2 AM when I saw a little noob standing alone outside my house.
@@ -15,7 +15,7 @@ He was already standing behind me.`;
 const palette = ['#6d7cff','#f2a65a','#52c7b8','#e477a7','#8f79e8'];
 function splitScript(s) {
   const chunks = s.replace(/\r/g,'').split(/(?<=[.!?])\s+|\n+/).map(x=>x.trim()).filter(Boolean);
-  return chunks.map((text,i)=>({id:crypto.randomUUID(),text, duration:Math.max(3,Math.min(7,Math.ceil(text.split(/\s+/).length/3.1))), color:palette[i%palette.length], title:`Scene ${i+1}`}));
+  return chunks.map((text,i)=>({id:crypto.randomUUID(),text, duration:Math.max(3,Math.min(7,Math.ceil(text.split(/\s+/).length/3.1))), color:palette[i%palette.length], title:`Scene ${i+1}`, action:'auto', speaker:'narrator'}));
 }
 function classifyActionSequence(text,duration=4){
  const t=text.toLowerCase();
@@ -52,7 +52,7 @@ function App(){
  const canvasRef=useRef(null), viewportRef=useRef(null), timerRef=useRef(null), recorderRef=useRef(null), chunksRef=useRef([]), activeRef=useRef(0), playingRef=useRef(false);
  const current=scenes[active]||scenes[0];
  const sceneActionsRef=useRef([]);
- sceneActionsRef.current=scenes.map(item=>classifyActionSequence(item.text,item.duration));
+ sceneActionsRef.current=scenes.map(item=>item.action&&item.action!=='auto'?[{action:item.action,start:0,end:item.duration}]:classifyActionSequence(item.text,item.duration));
  const sceneDurationsRef=useRef([]);
  sceneDurationsRef.current=scenes.map(item=>item.duration);
  const sceneStartTimeRef=useRef(Date.now());
@@ -114,14 +114,23 @@ function App(){
      const group=new THREE.Group();group.position.set(x,0,z);group.scale.setScalar(scale);scene.add(group);
      const part=(w,h,d,color,px,py,pz,materialOptions={})=>{const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color,...materialOptions}));mesh.position.set(px,py,pz);mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);return mesh;};
      // legs, torso, arms and square head
-     const limb=(w,h,d,color,px,py,pz)=>{
+     const limb=(w,h,d,color,px,py,pz,kind='arm')=>{
        const pivot=new THREE.Group();pivot.position.set(px,py,pz);group.add(pivot);
-       const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color}));
-       mesh.position.y=-h/2;mesh.castShadow=true;mesh.receiveShadow=true;pivot.add(mesh);return pivot;
+       const upperLength=h*.54,lowerLength=h*.46;
+       const segment=(parent,width,length,depth,y)=>{const mesh=new THREE.Mesh(new THREE.BoxGeometry(width,length,depth),new THREE.MeshStandardMaterial({color}));mesh.position.y=y;mesh.castShadow=true;mesh.receiveShadow=true;parent.add(mesh);return mesh;};
+       segment(pivot,w,upperLength,d,-upperLength/2);
+       const elbow=new THREE.Group();elbow.position.y=-upperLength;pivot.add(elbow);
+       const joint=new THREE.Mesh(new THREE.SphereGeometry(Math.min(w,d)*.53,10,8),new THREE.MeshStandardMaterial({color}));joint.castShadow=true;elbow.add(joint);
+       segment(elbow,w*.88,lowerLength,d*.88,-lowerLength/2);
+       const wrist=new THREE.Group();wrist.position.y=-lowerLength;elbow.add(wrist);
+       if(kind==='arm'){const hand=new THREE.Mesh(new THREE.BoxGeometry(w*.9,.27,d*.9),new THREE.MeshStandardMaterial({color:skinColor}));hand.position.y=-.1;hand.castShadow=true;wrist.add(hand);}
+       else{const knee=new THREE.Mesh(new THREE.SphereGeometry(w*.48,10,8),new THREE.MeshStandardMaterial({color}));knee.castShadow=true;wrist.add(knee);}
+       pivot.elbow=elbow;pivot.wrist=wrist;return pivot;
      };
-     const leftLeg=limb(.48,.95,.5,'#26364d',-.27,1.02,0);
-     const rightLeg=limb(.48,.95,.5,'#26364d',.27,1.02,0);
-     part(1.12,1.25,.58,shirtColor,0,1.65,0);
+     const leftLeg=limb(.48,.95,.5,'#26364d',-.27,1.02,0,'leg');
+     const rightLeg=limb(.48,.95,.5,'#26364d',.27,1.02,0,'leg');
+     const torso=part(1.12,1.25,.58,shirtColor,0,1.65,0);
+     part(.28,.32,.3,skinColor,0,2.38,0);
      const leftArm=limb(.38,1.15,.42,shirtColor,-.77,2.18,0);
      const rightArm=limb(.38,1.15,.42,shirtColor,.77,2.18,0);
      // Pivoted head group lets the character glance and tilt naturally.
@@ -153,7 +162,15 @@ function App(){
      // Simple shoulder detail
      part(.26,.25,.62,'#ffffff',-.25,1.95,.015,{roughness:.8});
      part(.26,.25,.62,'#ffffff',.25,1.95,.015,{roughness:.8});
-     return {group,leftArm,rightArm,leftLeg,rightLeg,headGroup,leftEye,rightEye,mouth,smile,leftBrow,rightBrow};
+     part(.42,.14,.63,'#e7e9ed',0,2.22,.015);
+     part(.22,.27,.06,'#e7e9ed',-.32,1.56,.31);
+     part(1.02,.13,.6,'#26364d',0,1.02,0);
+     const earMat=new THREE.MeshStandardMaterial({color:skinColor});
+     for(const side of [-1,1]){const ear=new THREE.Mesh(new THREE.BoxGeometry(.13,.22,.18),earMat);ear.position.set(side*.44,2.75,0);ear.castShadow=true;group.add(ear);}
+     const nose=new THREE.Mesh(new THREE.BoxGeometry(.12,.13,.1),new THREE.MeshStandardMaterial({color:skinColor}));nose.position.set(0,2.73,.44);nose.castShadow=true;group.add(nose);
+     const eyeShineMat=new THREE.MeshBasicMaterial({color:'#ffffff'});
+     for(const side of [-1,1]){const shine=new THREE.Mesh(new THREE.BoxGeometry(.045,.045,.018),eyeShineMat);shine.position.set(side*.19-.035,2.84,.482);group.add(shine);}
+     return {group,leftArm,rightArm,leftLeg,rightLeg,headGroup,leftEye,rightEye,mouth,smile,leftBrow,rightBrow,torso};
    };
    const leadCharacter=character(-1.15,7,leadColor,'#30231e','#c98f68',1.35);
    const friendCharacter=character(2.05,8.5,friendColor,'#382a20','#e0ad83',1.2);
@@ -305,12 +322,20 @@ function App(){
      lead.leftArm.rotation.z=0;lead.rightArm.rotation.z=0;
      lead.leftLeg.rotation.x=gait*.62;
      lead.rightLeg.rotation.x=-gait*.62;
+     lead.leftArm.elbow.rotation.x=action==='talk'&&playingRef.current?-.38:Math.max(0,gait)*.22;
+     lead.rightArm.elbow.rotation.x=action==='talk'&&playingRef.current?-.2:Math.max(0,-gait)*.22;
+     lead.leftLeg.elbow.rotation.x=Math.max(0,-gait)*.42;
+     lead.rightLeg.elbow.rotation.x=Math.max(0,gait)*.42;
+     other.leftArm.elbow.rotation.x=0;other.rightArm.elbow.rotation.x=0;
+     other.leftLeg.elbow.rotation.x=0;other.rightLeg.elbow.rotation.x=0;
      other.leftArm.rotation.x=0;other.rightArm.rotation.x=0;
      other.leftArm.rotation.z=0;other.rightArm.rotation.z=0;
      other.leftLeg.rotation.x=0;other.rightLeg.rotation.x=0;
      const idleBreath=playingRef.current?Math.sin(elapsed*2.1)*.018:0;
      lead.headGroup.position.y=2.75+idleBreath;
      other.headGroup.position.y=2.75+Math.sin(elapsed*1.7)*.012;
+     lead.torso.rotation.z=playingRef.current?Math.sin(elapsed*2.1)*.012:0;
+     other.torso.rotation.z=Math.sin(elapsed*1.7)*.008;
      const faceTarget=(character,from,to)=>{
        const dx=to.x-from.x,dz=to.z-from.z;
        const yaw=Math.atan2(dx,dz);
