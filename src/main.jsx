@@ -404,7 +404,7 @@ function App(){
        const lineHeight=fontSize*1.35;
        const maxWidth=outputCanvas.width*.88;
        ctx.font='600 '+fontSize+'px Arial, sans-serif';
-       const words=caption.split(/\\s+/);const lines=[];let line='';
+       const words=caption.split(/\s+/);const lines=[];let line='';
        for(const word of words){
          const candidate=line?line+' '+word:word;
          if(ctx.measureText(candidate).width>maxWidth&&line){lines.push(line);line=word;}else line=candidate;
@@ -462,7 +462,7 @@ function App(){
    let index=0;
    const advance=()=>{
      if(index>=scenes.length){recorder.stop();return;}
-     setActive(index);index++;
+     sceneStartTimeRef.current=Date.now();setActive(index);index++;
      timerRef.current=setTimeout(advance,scenes[index-1].duration*1000);
    };
    advance();
