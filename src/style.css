@@ -27,3 +27,8 @@
 .scene-duration label{font-size:8px;letter-spacing:.8px;color:#75809a}
 .scene-info .scene-duration input{width:48px;border:1px solid #303851;border-radius:5px;background:#171d2d;color:#cbd2e6;padding:3px 5px;font-size:9px}
 .scene-info .scene-duration input::-webkit-inner-spin-button,.scene-info .scene-duration input::-webkit-outer-spin-button{opacity:1}
+
+
+.preview-selects{display:flex;align-items:center;gap:5px;flex-wrap:wrap;justify-content:flex-end}
+.preview-selects select{max-width:110px;min-width:0}
+@media(max-width:680px){.preview-selects{gap:4px}.preview-selects select{font-size:9px;padding:6px 5px;max-width:95px}}
