@@ -8,3 +8,16 @@
 .town-caption{position:absolute;left:5%;right:5%;bottom:5%;z-index:1;padding:12px 14px;border-radius:7px;background:rgba(0,0,0,.68);color:#fff;text-align:center;font-size:clamp(10px,2vw,14px);line-height:1.4;pointer-events:none;text-shadow:0 1px 2px #000}
 .preview-overlay{z-index:2}
 .play-float{z-index:3}
+
+
+.studio-controls{border-top:1px solid #242a3b;margin-top:12px;padding-top:12px;display:grid;gap:13px}
+.outfit-row{display:grid;grid-template-columns:78px minmax(0,1fr) 48px minmax(0,1fr);gap:7px;align-items:center}
+.outfit-row label,.audio-row>label{font-size:8px;letter-spacing:1px;color:#7d88a2;font-weight:700}
+.outfit-row select{min-width:0;width:100%;background:#1b2131;border:1px solid #303851;border-radius:6px;color:#c9d0e5;padding:7px 8px;font-size:10px}
+.audio-row{display:grid;gap:7px}
+.audio-row input[type=file]{width:100%;min-width:0;color:#9ba5bd;background:#171d2d;border:1px solid #303851;border-radius:7px;padding:7px;font-size:9px}
+.audio-row input[type=file]::file-selector-button{background:#303a60;color:#e5e9ff;border:0;border-radius:5px;padding:6px 8px;margin-right:8px;font-size:9px}
+.audio-row small{font-size:9px;color:#77819b;line-height:1.4}
+.audio-file{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:9px;color:#c4cbe0;min-width:0}
+.audio-file span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
+@media(max-width:680px){.outfit-row{grid-template-columns:72px minmax(0,1fr) 42px minmax(0,1fr);gap:5px}.outfit-row select{padding:7px 5px;font-size:9px}}
