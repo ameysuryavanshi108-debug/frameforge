@@ -21,3 +21,9 @@
 .audio-file{display:flex;align-items:center;justify-content:space-between;gap:8px;font-size:9px;color:#c4cbe0;min-width:0}
 .audio-file span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0}
 @media(max-width:680px){.outfit-row{grid-template-columns:72px minmax(0,1fr) 42px minmax(0,1fr);gap:5px}.outfit-row select{padding:7px 5px;font-size:9px}}
+
+
+.scene-duration{display:flex;align-items:center;gap:6px;margin-top:4px}
+.scene-duration label{font-size:8px;letter-spacing:.8px;color:#75809a}
+.scene-info .scene-duration input{width:48px;border:1px solid #303851;border-radius:5px;background:#171d2d;color:#cbd2e6;padding:3px 5px;font-size:9px}
+.scene-info .scene-duration input::-webkit-inner-spin-button,.scene-info .scene-duration input::-webkit-outer-spin-button{opacity:1}
