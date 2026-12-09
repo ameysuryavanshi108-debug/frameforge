@@ -194,6 +194,34 @@ function App(){
    // Corner shop.
    box(13,5,9,mat('#e9c47a'),4,2.6,-62);box(13.3,.7,9.3,mat('#c75c46'),4,5.4,-62);
    box(8,1.2,.18,mat('#83cce0'),4,3.3,-57.4);
+   // Park benches, a small playground and a swing set around the fountain.
+   const bench=(x,z,rotation=0)=>{
+     const seat=box(2.8,.18,.72,mat('#8b5a36'),x,.85,z);seat.rotation.y=rotation;
+     const back=box(2.8,.9,.16,mat('#9a6842'),x,1.35,z-.28);back.rotation.y=rotation;
+     for(const side of [-1,1]){const leg=box(.16,.72,.16,mat('#4a5059'),x+side*1.12,.42,z);leg.rotation.y=rotation;}
+   };
+   bench(31,-30,.2);bench(53,-30,-.2);bench(31,-51,.2);
+   const playBase=box(6,.3,5,mat('#d6bd7c'),52,.28,-49,false);
+   box(2.2,2.8,.22,mat('#d35f52'),50.8,1.75,-49);
+   box(2.2,.2,2.8,mat('#e8b34d'),50.8,3.05,-49);
+   const slide=new THREE.Mesh(new THREE.BoxGeometry(2.1,.16,3.7),mat('#54a8d2'));slide.position.set(53,1.3,-48.2);slide.rotation.x=-.48;scene.add(slide);
+   const swingTop=box(4.8,.2,.2,mat('#4a5968'),55,3.5,-35);
+   for(const x of [53,57]){const post=box(.18,3.5,.18,mat('#4a5968'),x,1.8,-35);post.rotation.z=x===53?-.08:.08;}
+   for(const x of [54,56]){box(.06,1.8,.06,mat('#65717e'),x,2.45,-35);box(1.1,.16,.5,mat('#d77b45'),x,1.5,-35);}
+   // Parked compact cars add scale and life to the connected neighbourhood.
+   const car=(x,z,color)=>{
+     box(4.2,.68,2.05,mat(color),x,.72,z);
+     box(2.35,.92,1.72,mat('#a9d7e5'),x,1.43,z);
+     for(const wx of [-1.25,1.25])for(const wz of [-1,1]){
+       const wheel=new THREE.Mesh(new THREE.CylinderGeometry(.42,.42,.28,12),mat('#242a32'));
+       wheel.rotation.z=Math.PI/2;wheel.position.set(x+wx,.43,z+wz);wheel.castShadow=true;scene.add(wheel);
+     }
+     box(.35,.18,.08,mat('#fff0c2'),x-1.92,.83,z+1.05,false);
+     box(.35,.18,.08,mat('#fff0c2'),x+1.92,.83,z+1.05,false);
+   };
+   car(-16,29,'#d95f50');car(16,-29,'#4e79b8');car(-16,-29,'#d6a34f');car(16,29,'#4d9b76');
+   // Zebra crossings at the main intersection.
+   for(let x=-6.5;x<=6.5;x+=2.2){box(.85,.035,5.5,white,x,.25,9.7,false);box(.85,.035,5.5,white,x,.25,-9.7,false);}
    // Trees: trunk plus layered foliage, repeated through the blocks.
    const tree=(x,z,size=1)=>{const trunk=new THREE.Mesh(new THREE.CylinderGeometry(.28*size,.4*size,2.4*size,8),mat('#765039'));trunk.position.set(x,1.2*size,z);trunk.castShadow=true;scene.add(trunk);const crown=new THREE.Mesh(new THREE.IcosahedronGeometry(1.65*size,1),mat('#347c43'));crown.position.set(x,3.25*size,z);crown.castShadow=true;scene.add(crown);};
    [[-69,-56],[-18,-55],[20,-59],[67,-54],[-69,55],[-18,57],[20,57],[68,55],[25,-24],[59,-24],[25,-55],[58,-55]].forEach(([x,z])=>tree(x,z,.9));
@@ -367,6 +395,9 @@ function App(){
    const drawComposite=()=>{
      ctx.clearRect(0,0,outputCanvas.width,outputCanvas.height);
      ctx.drawImage(sourceCanvas,0,0,outputCanvas.width,outputCanvas.height);
+     const sceneElapsed=Math.max(0,(Date.now()-sceneStartTimeRef.current)/1000);
+     const fadeAlpha=Math.max(0,1-Math.min(1,sceneElapsed/.28));
+     if(fadeAlpha>0){ctx.fillStyle='rgba(0,0,0,'+(fadeAlpha*.92)+')';ctx.fillRect(0,0,outputCanvas.width,outputCanvas.height);}
      const caption=scenes[activeRef.current]?.text||'';
      if(captions&&caption){
        const fontSize=Math.max(15,Math.round(outputCanvas.width*.038));
@@ -445,7 +476,7 @@ function App(){
     <div className="workspace"><div className="left-col">
       <div className="panel script-panel"><div className="panel-head"><div className="panel-title"><span className="step">1</span><div><b>Your script</b><small>Paste your story or start with our sample</small></div></div><span className="count">{script.trim().split(/\s+/).filter(Boolean).length} words</span></div><textarea value={script} onChange={e=>setScript(e.target.value)} placeholder="Paste your Roblox story here…"/><div className="panel-foot"><span><Upload size={14}/> Text input</span><button className="text-btn" onClick={()=>setScript(starter)}>Use sample story</button></div></div>
       <div className="panel scenes-panel"><div className="panel-head"><div className="panel-title"><span className="step">2</span><div><b>Scenes</b><small>{scenes.length} scenes · approx. {Math.ceil(total/60)} min</small></div></div><button className="text-btn" onClick={rebuild}><RotateCcw size={13}/> Regenerate</button></div>
-       {scenes.length===0?<div className="empty">Your scenes will appear here after you generate them.</div>:<div className="scene-list">{scenes.map((s,i)=><div className={`scene-row ${active===i?'selected':''}`} key={s.id} onClick={()=>setActive(i)}><div className="scene-thumb" style={{background:`linear-gradient(145deg,${s.color}66,#151a2a)`}}><span>{String(i+1).padStart(2,'0')}</span><div className="mini-avatar"/></div><div className="scene-info"><b>{s.title}</b><input value={s.text} onChange={e=>editScene(s.id,{text:e.target.value})} onClick={e=>e.stopPropagation()}/><small>{s.duration}s duration</small></div><button className="tiny-icon" title="Delete scene" onClick={e=>{e.stopPropagation();setScenes(old=>old.filter(x=>x.id!==s.id));setActive(0)}}><Trash2 size={14}/></button></div>)}</div>}
+       {scenes.length===0?<div className="empty">Your scenes will appear here after you generate them.</div>:<div className="scene-list">{scenes.map((s,i)=><div className={`scene-row ${active===i?'selected':''}`} key={s.id} onClick={()=>setActive(i)}><div className="scene-thumb" style={{background:`linear-gradient(145deg,${s.color}66,#151a2a)`}}><span>{String(i+1).padStart(2,'0')}</span><div className="mini-avatar"/></div><div className="scene-info"><b>{s.title}</b><input value={s.text} onChange={e=>editScene(s.id,{text:e.target.value})} onClick={e=>e.stopPropagation()}/><div className="scene-duration"><label>SEC</label><input type="number" min="2" max="15" value={s.duration} onChange={e=>editScene(s.id,{duration:Math.max(2,Math.min(15,Number(e.target.value)||2))})} onClick={e=>e.stopPropagation()}/></div></div><button className="tiny-icon" title="Delete scene" onClick={e=>{e.stopPropagation();setScenes(old=>old.filter(x=>x.id!==s.id));setActive(0)}}><Trash2 size={14}/></button></div>)}</div>}
       </div>
      </div>
      <div className="right-col"><div className="panel preview-panel"><div className="panel-head"><div className="panel-title"><span className="step">3</span><div><b>Video preview</b><small>Live scene preview</small></div></div><select value={format} onChange={e=>setFormat(e.target.value)}><option>9:16</option><option>16:9</option><option>1:1</option></select></div><div className="preview-stage" style={{aspectRatio:`${ratio[0]}/${ratio[1]}`}}><div ref={viewportRef} className="town-viewport"/>{captions&&current&&<div className="town-caption">{current.text}</div>}<div className="preview-overlay"><span className="live-dot"/> PREVIEW</div><button className="play-float" onClick={play}>{playing?<Pause size={19}/>:<Play size={19} fill="currentColor"/>}</button></div><div className="timeline"><div className="timeline-top"><span>SCENE {String(active+1).padStart(2,'0')} / {String(scenes.length).padStart(2,'0')}</span><span>{current?.duration||0}.0s</span></div><div className="track">{scenes.map((s,i)=><button key={s.id} onClick={()=>setActive(i)} className={i===active?'active':''} style={{flex:s.duration,background:i===active?'#7785ff':s.color}}/>)}</div></div><div className="render-settings"><div className="setting-row"><div className="setting-icon"><Mic2 size={16}/></div><div className="setting-copy"><b>AI voice narration</b><small>Uses your browser's built-in speech voice</small></div><label className="switch"><input type="checkbox" checked={voice} onChange={e=>setVoice(e.target.checked)}/><span/></label></div><div className="setting-row"><div className="setting-icon"><Captions size={16}/></div><div className="setting-copy"><b>Subtitles</b><small>On-screen script captions</small></div><label className="switch"><input type="checkbox" checked={captions} onChange={e=>setCaptions(e.target.checked)}/><span/></label></div><div className="voice-select"><label>VOICE</label><select value={voiceName} onChange={e=>setVoiceName(e.target.value)}><option>Default voice</option>{voices.map(v=><option key={v.name}>{v.name}</option>)}</select><label>SPEED</label><select value={rate} onChange={e=>setRate(Number(e.target.value))}><option value="0.8">0.8×</option><option value="1">1×</option><option value="1.15">1.15×</option><option value="1.3">1.3×</option></select></div><div className="studio-controls"><div className="outfit-row"><label>LEAD OUTFIT</label><select value={leadColor} onChange={e=>setLeadColor(e.target.value)}><option value="#2878d0">Blue</option><option value="#6d55c7">Purple</option><option value="#29976d">Green</option><option value="#d07835">Orange</option><option value="#333b4c">Black</option></select><label>FRIEND</label><select value={friendColor} onChange={e=>setFriendColor(e.target.value)}><option value="#bd4e56">Red</option><option value="#2878d0">Blue</option><option value="#6d55c7">Purple</option><option value="#29976d">Green</option><option value="#333b4c">Black</option></select></div><div className="audio-row"><label>VOICEOVER / MUSIC TRACK</label><input type="file" accept="audio/*" onChange={e=>{const file=e.target.files?.[0];if(file){if(audioUrl)URL.revokeObjectURL(audioUrl);setAudioTrack(file);setAudioUrl(URL.createObjectURL(file));setStatus('Audio track ready for export')}}}/>{audioTrack&&<div className="audio-file"><span>{audioTrack.name}</span><button className="text-btn" onClick={()=>{if(audioUrl)URL.revokeObjectURL(audioUrl);setAudioTrack(null);setAudioUrl('');setStatus('Uploaded audio removed')}}>Remove</button></div>}<small>Uploaded audio is mixed into the exported video when supported.</small></div></div></div><button className="btn export" onClick={exportVideo}><Download size={17}/> Export video <span>MP4 / WEBM</span></button><div className="status"><span className="dot"/> {status}</div></div></div>
