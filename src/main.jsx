@@ -170,19 +170,19 @@ function App(){
      headPart(.9,.24,.86,hairColor,0,.52,-.02);
      headPart(.2,.32,.8,hairColor,-.36,.37,-.02);
      headPart(.2,.32,.8,hairColor,.36,.37,-.02);
-     const leftEye=headPart(.16,.17,.07,'#171717',-.19,.08,.435);
-     const rightEye=headPart(.16,.17,.07,'#171717',.19,.08,.435);
-     const mouth=headPart(.3,.1,.07,'#542323',0,-.19,.445);
+     const leftEye=headPart(.105,.15,.035,'#171717',-.19,.08,.435);
+     const rightEye=headPart(.105,.15,.035,'#171717',.19,.08,.435);
+     const mouth=headPart(.22,.045,.035,'#171717',0,-.19,.445);
      // Separate curved smile line so happiness reads clearly at small video sizes.
      const smileCurve=new THREE.CatmullRomCurve3([
-       new THREE.Vector3(-.25,-.20,.455),new THREE.Vector3(-.14,-.27,.47),
-       new THREE.Vector3(0,-.30,.475),new THREE.Vector3(.14,-.27,.47),
-       new THREE.Vector3(.25,-.20,.455)
+       new THREE.Vector3(-.16,-.19,.455),new THREE.Vector3(-.09,-.23,.47),
+       new THREE.Vector3(0,-.25,.475),new THREE.Vector3(.09,-.23,.47),
+       new THREE.Vector3(.16,-.19,.455)
      ]);
-     const smile=new THREE.Mesh(new THREE.TubeGeometry(smileCurve,18,.022,6,false),new THREE.MeshStandardMaterial({color:'#542323'}));
+     const smile=new THREE.Mesh(new THREE.TubeGeometry(smileCurve,18,.014,6,false),new THREE.MeshStandardMaterial({color:'#542323'}));
      smile.visible=false;headGroup.add(smile);
-     const leftBrow=headPart(.23,.075,.07,hairColor,-.19,.27,.44);
-     const rightBrow=headPart(.23,.075,.07,hairColor,.19,.27,.44);
+     const leftBrow=headPart(.15,.035,.035,'#171717',-.19,.27,.44);
+     const rightBrow=headPart(.15,.035,.035,'#171717',.19,.27,.44);
      // Shoes
      part(.55,.22,.72,'#20242c',-.27,.11,.06);part(.55,.22,.72,'#20242c',.27,.11,.06);
      // Simple shoulder detail
@@ -193,9 +193,9 @@ function App(){
      part(1.02,.13,.6,'#26364d',0,1.02,0);
      const earMat=new THREE.MeshStandardMaterial({color:skinColor});
      for(const side of [-1,1]){const ear=new THREE.Mesh(new THREE.BoxGeometry(.13,.22,.18),earMat);ear.position.set(side*.44,2.75,0);ear.castShadow=true;group.add(ear);}
-     const nose=new THREE.Mesh(new THREE.BoxGeometry(.12,.13,.1),new THREE.MeshStandardMaterial({color:skinColor}));nose.position.set(0,2.73,.44);nose.castShadow=true;group.add(nose);
+     const nose=new THREE.Mesh(new THREE.BoxGeometry(.12,.13,.1),new THREE.MeshStandardMaterial({color:skinColor}));nose.position.set(0,2.73,.44);nose.castShadow=true;nose.visible=false;group.add(nose);
      const eyeShineMat=new THREE.MeshBasicMaterial({color:'#ffffff'});
-     for(const side of [-1,1]){const shine=new THREE.Mesh(new THREE.BoxGeometry(.045,.045,.018),eyeShineMat);shine.position.set(side*.19-.035,2.84,.482);group.add(shine);}
+     for(const side of [-1,1]){const shine=new THREE.Mesh(new THREE.BoxGeometry(.045,.045,.018),eyeShineMat);shine.position.set(side*.19-.035,2.84,.482);shine.visible=false;group.add(shine);}
      return {group,leftArm,rightArm,leftLeg,rightLeg,headGroup,leftEye,rightEye,mouth,smile,leftBrow,rightBrow,torso};
    };
    const leadCharacter=character(-1.15,7,leadColor,'#30231e','#c98f68',1.35);
@@ -402,11 +402,11 @@ function App(){
        c.leftBrow.rotation.z=0;c.rightBrow.rotation.z=0;
        c.leftBrow.position.y=.27;c.rightBrow.position.y=.27;
        if(kind==='surprised'){
-         c.mouth.scale.set(1.35,3.4,1);c.leftEye.scale.y=2.05;c.rightEye.scale.y=2.05;
-         c.leftBrow.position.y=.39;c.rightBrow.position.y=.39;
+         c.mouth.scale.set(.65,3.4,1);c.leftEye.scale.y=1.35;c.rightEye.scale.y=1.35;
+         c.leftBrow.position.y=.30;c.rightBrow.position.y=.30;
        }else if(kind==='scared'){
-         c.mouth.scale.set(1.15,2.35,1);c.leftEye.scale.y=2.25;c.rightEye.scale.y=2.25;
-         c.leftBrow.position.y=.35;c.rightBrow.position.y=.35;
+         c.mouth.scale.set(.85,2.35,1);c.leftEye.scale.y=1.5;c.rightEye.scale.y=1.5;
+         c.leftBrow.position.y=.29;c.rightBrow.position.y=.29;
          c.leftBrow.scale.x=1.18;c.rightBrow.scale.x=1.18;
        }else if(kind==='angry'){
          c.mouth.scale.set(1.25,.65,1);c.leftEye.scale.y=.62;c.rightEye.scale.y=.62;
