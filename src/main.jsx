@@ -20,7 +20,7 @@ function splitScript(s) {
 function classifyActionSequence(text,duration=4){
  const t=text.toLowerCase();
  const found=[];
- const add=(re,action)=>{let m;const rx=new RegExp(re.source,re.flags.includes('g')?re.flags:re.flags+'g');while((m=rx.exec(t))!==null){found.push({at:m.index,action});if(!m[0].length)rx.lastIndex++;}};
+ const add=(re,action)=>{let m;const rx=new RegExp(re.source,re.flags.includes('g')?re.flags:re.flags+'g');while((m=rx.exec(t))!==null){found.push({at:m.index,action,actor:/\b(?:he|she|they|the noob|the friend)\b/i.test(t.slice(Math.max(0,t.lastIndexOf('.',m.index)+1),m.index+ m[0].length).split(/\b(?:and|but|then)\b/).pop())?'other':'lead'});if(!m[0].length)rx.lastIndex++;}};
  add(/\b(?:already )?standing behind (?:me|him|her|them)\b/g,'appear-behind');
  add(/\b(?:i )?(?:looked back|turned around|turned back)\b/g,'lead-turn');
  add(/\b(?:he|the noob) (?:slowly )?turned (?:toward|to face) me\b/g,'other-turn');
@@ -30,14 +30,15 @@ function classifyActionSequence(text,duration=4){
  add(/\b(?:asked|said|shouted|yelled|whispered|called|replied)\b/g,'talk');
  add(/\b(?:looked at|stared at|watched|saw|noticed)\b/g,'look');
  add(/\b(?:appeared|showed up)\b/g,'appear');
+ for(const e of found){if(e.action==='other-turn'||e.action==='appear-behind')e.actor='other';if(e.action==='lead-turn')e.actor='lead';if(e.action==='appear'&&/\b(?:message|notification|warning)\b/.test(t))e.action='screen-message';}
  found.sort((a,b)=>a.at-b.at);
  const unique=[];
- for(const item of found){if(!unique.length||unique[unique.length-1].action!==item.action)unique.push(item);}
+ for(const item of found){if(!unique.length||unique[unique.length-1].action!==item.action||unique[unique.length-1].actor!==item.actor)unique.push(item);}
  if(!unique.length)return [{action:'idle',start:0,end:duration}];
  const weight={approach:1.8,walk:1.8,run:1.6,talk:1.25,'other-turn':1,'lead-turn':1,turn:1,look:.9,appear:1,'appear-behind':1.2};
  const totalWeight=unique.reduce((sum,item)=>sum+(weight[item.action]||1),0);
  let cursor=0;
- return unique.map(item=>{const span=duration*(weight[item.action]||1)/totalWeight;const event={action:item.action,start:cursor,end:cursor+span};cursor+=span;return event;});
+ return unique.map(item=>{const span=duration*(weight[item.action]||1)/totalWeight;const event={action:item.action,actor:item.actor,start:cursor,end:cursor+span};cursor+=span;return event;});
 }
 function classifyExpression(text){const t=text.toLowerCase();if(['terrified','scared','afraid','fear','panic','horror','scream','do not let him','ran away','chased','behind me'].some(x=>t.includes(x)))return 'scared';if(['surprised','shocked','suddenly','gasp','blank face','completely blank','could not believe','couldn\'t believe','no username','appeared'].some(x=>t.includes(x)))return 'surprised';if(['angry','furious','mad','annoyed','rage'].some(x=>t.includes(x)))return 'angry';if(['happy','smiled','laugh','excited','joy'].some(x=>t.includes(x)))return 'happy';if(['sad','cry','upset','disappointed'].some(x=>t.includes(x)))return 'sad';return 'neutral';}
 function App(){
@@ -308,6 +309,7 @@ function App(){
      const sceneElapsed=playingRef.current?Math.max(0,(Date.now()-sceneStartTimeRef.current)/1000):0;
      const currentEvent=actionTimeline.find(event=>sceneElapsed>=event.start&&sceneElapsed<event.end)||actionTimeline[actionTimeline.length-1];
      const action=playingRef.current?currentEvent.action:'idle';
+     const actor=currentEvent.actor||'lead';
      const activeTime=sceneElapsed;
      const lead=characters[0],other=characters[1];
      if(idx!==poseSceneIndex){
@@ -321,7 +323,11 @@ function App(){
      const towardX=sceneOtherStart.x-sceneLeadStart.x,towardZ=sceneOtherStart.z-sceneLeadStart.z;
      const towardLength=Math.max(.001,Math.hypot(towardX,towardZ));
      const nx=towardX/towardLength,nz=towardZ/towardLength;
-     const lastMove=[...completedActions].reverse().find(a=>['approach','walk','run'].includes(a));
+     const startedEvents=actionTimeline.filter(e=>playingRef.current&&sceneElapsed>=e.start);
+     const lastMove=[...startedEvents].reverse().find(e=>(e.actor||'lead')==='lead'&&['approach','walk','run'].includes(e.action))?.action;
+     const otherMove=[...startedEvents].reverse().find(e=>e.actor==='other'&&['approach','walk','run'].includes(e.action))?.action;
+     if(otherMove==='approach'||otherMove==='walk')otherTarget.set(sceneLeadStart.x+nx*1.5,0,sceneLeadStart.z+nz*1.5);
+     else if(otherMove==='run')otherTarget.set(sceneOtherStart.x+nx*4.2,0,sceneOtherStart.z+nz*4.2);
      if(lastMove==='approach'||lastMove==='walk'){
        const stopDistance=lastMove==='approach'?1.45:1.9;
        leadTarget.set(sceneOtherStart.x-nx*stopDistance,0,sceneOtherStart.z-nz*stopDistance);
@@ -329,7 +335,8 @@ function App(){
        leadTarget.set(sceneLeadStart.x-nx*4.2,0,sceneLeadStart.z-nz*4.2);
      }
      if(completedActions.includes('appear-behind')){otherTarget.set(lead.group.position.x-nx*1.5,0,lead.group.position.z-nz*1.5);}
-     const activeMove=['approach','walk','run'].includes(action);
+     const moving=['approach','walk','run'].includes(action);
+     const activeMove=moving&&actor==='lead';
      const moveSpeed=action==='run'?10:action==='approach'?5.2:4.2;
      const stride=activeMove&&playingRef.current?Math.sin(sceneElapsed*moveSpeed):0;
      const moveBlend=activeMove&&playingRef.current?1:0;
@@ -356,6 +363,7 @@ function App(){
      other.leftArm.rotation.x=0;other.rightArm.rotation.x=0;
      other.leftArm.rotation.z=0;other.rightArm.rotation.z=0;
      other.leftLeg.rotation.x=0;other.rightLeg.rotation.x=0;
+     if(moving&&actor==='other'){const g=Math.sin(sceneElapsed*(action==='run'?10:5.2));other.leftArm.rotation.x=-g*.58;other.rightArm.rotation.x=g*.58;other.leftLeg.rotation.x=g*.62;other.rightLeg.rotation.x=-g*.62;other.group.position.y=Math.abs(g)*.09;}
      const idleBreath=playingRef.current?Math.sin(elapsed*2.1)*.018:0;
      lead.headGroup.position.y=2.75+idleBreath;
      other.headGroup.position.y=2.75+Math.sin(elapsed*1.7)*.012;
@@ -374,13 +382,16 @@ function App(){
        faceTarget(lead,lead.group.position,other.group.position);
      }else if(action==='appear-behind'){
        faceTarget(other,other.group.position,lead.group.position);
+     }else if(moving&&actor==='other'){
+       faceTarget(other,other.group.position,otherTarget);
      }else if(activeMove){
        const mover=leadTarget.clone();mover.y=lead.group.position.y;
        faceTarget(lead,lead.group.position,mover);
      }
      if(action==='talk'){
-       lead.leftArm.rotation.z=Math.sin(elapsed*2.8)*.16-.15;
-       lead.rightArm.rotation.z=-Math.sin(elapsed*2.8)*.16+.15;
+       const speaker=actor==='other'?other:lead;
+       speaker.leftArm.rotation.z=Math.sin(elapsed*2.8)*.16-.15;
+       speaker.rightArm.rotation.z=-Math.sin(elapsed*2.8)*.16+.15;
      }
      const expression=sceneExpressionsRef.current[idx]||'neutral';
      const setFace=(c,kind,talking=false)=>{
@@ -414,11 +425,11 @@ function App(){
        }
        if(talking){c.mouth.scale.y=Math.max(c.mouth.scale.y,1.15+Math.abs(Math.sin(elapsed*10))*1.05);}
      };
-     setFace(lead,expression,action==='talk'&&playingRef.current);
+     setFace(lead,expression,action==='talk'&&actor==='lead'&&playingRef.current);
      // Red character keeps a normal face unless the script explicitly establishes that it is blank.
      const redFaceBlank=sceneBlankFaceRef.current[idx]||false;
      [other.leftEye,other.rightEye,other.mouth,other.smile,other.leftBrow,other.rightBrow].forEach(feature=>{feature.visible=!redFaceBlank;});
-     if(!redFaceBlank)setFace(other,sceneExpressionsRef.current[idx]||'neutral',action==='talk'&&playingRef.current);
+     if(!redFaceBlank)setFace(other,actor==='other'?expression:'neutral',action==='talk'&&actor==='other'&&playingRef.current);
      // Subtle periodic blinks and small eye glances keep faces alive without dance-like motion.
      characters.forEach((c,i)=>{
        const blinkPhase=(elapsed+i*1.35)%4.1;
@@ -426,7 +437,7 @@ function App(){
        c.leftEye.scale.y*=blink;c.rightEye.scale.y*=blink;
        const glance=Math.sin(elapsed*.72+i*1.8)*.035;
        c.leftEye.position.x=-.19+glance;c.rightEye.position.x=.19+glance;
-       const talking=playingRef.current&&action==='talk'&&i===0;
+       const talking=playingRef.current&&action==='talk'&&i===(actor==='other'?1:0);
        c.headGroup.rotation.y=(talking?Math.sin(elapsed*2)*.045:0)+Math.sin(elapsed*.48+i*1.6)*.035;
        c.headGroup.rotation.x=Math.sin(elapsed*.62+i*1.2)*.02;
        c.headGroup.rotation.z=Math.sin(elapsed*.4+i)*.012;
