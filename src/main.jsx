@@ -1,5 +1,7 @@
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import * as THREE from 'three';
+import RAPIER from '@dimforge/rapier3d-compat';
+await RAPIER.init();
 import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
 import {createRoot} from 'react-dom/client';
 import {WandSparkles, Film, Mic2, Captions, Download, Play, Pause, Plus, Trash2, ChevronDown, ChevronUp, Clapperboard, Settings2, Sparkles, Volume2, RotateCcw, Check, Upload, Menu} from 'lucide-react';
@@ -314,7 +316,12 @@ function App(){
    const ballMarks=new THREE.Group();ball.add(ballMarks);
    for(const p of [[0,0,.41],[0,0,-.41],[.41,0,0],[-.41,0,0],[0,.41,0]]){const mark=new THREE.Mesh(new THREE.SphereGeometry(.12,8,6),mat('#222222'));mark.position.set(...p);ballMarks.add(mark);}
    ball.visible=false;
-   const hoop=box(2,.15,.15,mat('#e76c32'),35,4,79);box(.2,4,.2,dark,35,2,81);box(3,1.8,.15,white,35,4.5,80);
+   const physics=new RAPIER.World({x:0,y:-9.81,z:0});
+   const floor=physics.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0,-.1,0));physics.createCollider(RAPIER.ColliderDesc.cuboid(100,.1,100).setFriction(.8),floor);
+   const ballBody=physics.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(35,.45,65).setLinearDamping(.25).setCcdEnabled(true));physics.createCollider(RAPIER.ColliderDesc.ball(.42).setMass(.43).setRestitution(.72).setFriction(.65),ballBody);
+   let lastInteraction='',lastPhysicsTime=performance.now(),accumulator=0,passTarget=null,foodRemaining=1;
+   const stamina=[100,100,100,100,100];
+   const hoop=box(2,.15,.15,mat('#e76c32'),35,4,79);box(.2,4,.2,mat('#444444'),35,2,81);box(3,1.8,.15,white,35,4.5,80);
    const foodProp=new THREE.Group();scene.add(foodProp);const foodBun=new THREE.Mesh(new THREE.SphereGeometry(.27,16,8),mat('#dca34f'));foodBun.scale.y=.55;foodProp.add(foodBun);const patty=new THREE.Mesh(new THREE.BoxGeometry(.48,.09,.48),mat('#67402b'));foodProp.add(patty);foodProp.visible=false;
    for(const [x,z] of [[-65,65],[-65,-65]]){box(16,.2,14,mat('#d7c5a9'),x,.1,z);box(16,5,.25,mat('#e6ded0'),x,2.5,z-7);box(.25,5,14,mat('#e6ded0'),x-8,2.5,z);}
    box(5,.7,2,mat('#527fa1'),-69,.6,61);box(5,1.6,.5,mat('#527fa1'),-69,1.3,60);box(3,.2,2,mat('#a7794c'),-65,1.2,65);box(3,.2,2,mat('#a7794c'),-69,1.1,-65);box(3,.2,2,mat('#a7794c'),-62,1.1,-65);box(7,2.5,.15,mat('#345d48'),-65,3,-71.8);
@@ -469,9 +476,28 @@ function App(){
      const performer=cast[({lead:0,other:1,extra0:2,extra1:3,extra2:4})[actor]??0];
      const progress=THREE.MathUtils.clamp((sceneElapsed-currentEvent.start)/Math.max(.1,currentEvent.end-currentEvent.start),0,1);
      extraCharacters.forEach((c,i)=>{const acting=performer===c&&playingRef.current;const gait=acting&&moving?Math.sin(sceneElapsed*6):0;c.leftLeg.rotation.x=gait*.6;c.rightLeg.rotation.x=-gait*.6;c.leftArm.rotation.x=-gait*.5;c.rightArm.rotation.x=gait*.5;if(acting&&moving)c.group.position.z-=progress*2;if(acting&&action==='talk')c.rightArm.rotation.x=-.5+Math.sin(elapsed*4)*.2;});
-     foodProp.visible=action==='eat';
-     if(foodProp.visible){performer.rightArm.rotation.x=-1.8;performer.rightArm.elbow.rotation.x=-.65;performer.rightArm.wrist.getWorldPosition(foodProp.position);}
-     if(ball.visible){const p=performer.group.position;ball.position.set(p.x,.45,p.z+1);if(action==='kick'||action==='pass'){performer.rightLeg.rotation.x=-Math.sin(progress*Math.PI)*1.1;ball.position.x+=progress*(action==='pass'?4:0);ball.position.z+=progress*5;}else if(action==='dribble'||action==='bounce'){ball.position.y=plan.ballType==='basketball'?.45+Math.abs(Math.sin(progress*12))*2:.45;ball.position.z+=Math.sin(progress*10)*.5;performer.rightArm.rotation.x=-.6;}else if(action==='shoot'){performer.rightArm.rotation.x=-2;ball.position.z=THREE.MathUtils.lerp(p.z+1,79,progress);ball.position.y=.9+Math.sin(progress*Math.PI)*5+progress*3;}ball.rotation.x=progress*8;}
+     const interactionKey=idx+':'+currentEvent.start+':'+action+':'+actor;
+     const fresh=interactionKey!==lastInteraction;
+     const now=performance.now();accumulator+=Math.min(.1,(now-lastPhysicsTime)/1000);lastPhysicsTime=now;
+     const p=performer.group.position;
+     if(fresh){lastInteraction=interactionKey;passTarget=null;if(action==='eat')foodRemaining=1;
+       if(ball.visible){ballBody.setTranslation({x:p.x,y:action==='shoot'?2:.45,z:p.z+1},true);ballBody.setLinvel({x:0,y:0,z:0},true);
+         if(action==='pass'){const receiver=cast.find(c=>c!==performer&&c.group.visible);if(receiver){passTarget=receiver;const q=receiver.group.position;ballBody.setLinvel({x:(q.x-p.x)*2,y:1.8,z:(q.z-p.z-1)*2},true);}}
+         else if(action==='kick')ballBody.setLinvel({x:0,y:1.2,z:8},true);
+         else if(action==='shoot')ballBody.setLinvel({x:(35-p.x)/1.2,y:7.55,z:(79-p.z-1)/1.2},true);
+         else if(action==='bounce')ballBody.setLinvel({x:0,y:5,z:0},true);
+       }
+     }
+     foodProp.visible=action==='eat'&&foodRemaining>.02;
+     if(action==='eat'){const next=Math.max(0,1-progress);const n=cast.indexOf(performer);stamina[n]=Math.min(100,stamina[n]+Math.max(0,foodRemaining-next)*20);foodRemaining=next;foodProp.scale.setScalar(Math.max(.01,foodRemaining));performer.rightArm.rotation.x=-1.8;performer.group.updateMatrixWorld(true);foodProp.position.copy(p).add(new THREE.Vector3(.5,2.2,.5));}
+     if(ball.visible){if(passTarget){const q=passTarget.group.position;const v=ballBody.translation();const dx=q.x-v.x,dz=q.z-v.z;if(Math.hypot(dx,dz)<.65){ballBody.setLinvel({x:0,y:0,z:0},true);passTarget=null;}else{const speed=Math.min(9,Math.hypot(dx,dz)*5);const d=Math.hypot(dx,dz);ballBody.setLinvel({x:dx/d*speed,y:ballBody.linvel().y,z:dz/d*speed},true);}}
+       if(action==='dribble'){const v=ballBody.translation();ballBody.setLinvel({x:(p.x-v.x)*4,y:ballBody.linvel().y,z:(p.z+1-v.z)*4},true);}
+       if(action==='bounce'&&ballBody.translation().y<.5&&ballBody.linvel().y<=0)ballBody.setLinvel({x:0,y:5,z:0},true);
+       if(action==='kick'||action==='pass')performer.rightLeg.rotation.x=-Math.sin(progress*Math.PI)*1.1;
+       if(action==='shoot')performer.rightArm.rotation.x=-2;
+     }
+     while(accumulator>=1/60){physics.timestep=1/60;physics.step();accumulator-=1/60;}
+     const bp=ballBody.translation(),br=ballBody.rotation();ball.position.set(bp.x,bp.y,bp.z);ball.quaternion.set(br.x,br.y,br.z,br.w);
      const expression=sceneExpressionsRef.current[idx]||'neutral';
      const setFace=(c,kind,talking=false)=>{
        c.mouth.visible=true;c.smile.visible=false;
