@@ -109,34 +109,31 @@ function App(){
  useEffect(()=>{try{localStorage.setItem('frameforge-project-v1',JSON.stringify({script,scenes,active,voice,captions,format,voiceName,rate,leadColor,friendColor,cameraStyle,environment}));}catch{}},[script,scenes,active,voice,captions,format,voiceName,rate,leadColor,friendColor,cameraStyle,environment]);
  const total=scenes.reduce((a,s)=>a+s.duration,0);
  const ratio=format==='9:16'?[360,640]:format==='16:9'?[640,360]:[500,500];
- const rebuild=()=>{const next=splitScript(script);setScenes(next);setActive(0);setPlaying(false);setStatus(`${next.length} scenes created`);};
+ const rebuild=()=>{if(audioUrl)URL.revokeObjectURL(audioUrl);setAudioUrl('');setAudioTrack(null);voiceEnvelopeRef.current=null;const next=splitScript(script);setScenes(next);setActive(0);setPlaying(false);setStatus(`${next.length} scenes created`);};
  const editScene=(id,patch)=>setScenes(old=>old.map(s=>s.id===id?{...s,...patch}:s));
  const speak=(text)=>{if(!('speechSynthesis'in window)){setStatus('Speech synthesis is not supported in this browser');return;}window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);const voices=window.speechSynthesis.getVoices();if(voiceName!=='Default voice'){const v=voices.find(x=>x.name===voiceName);if(v)u.voice=v;}u.rate=rate;window.speechSynthesis.speak(u);};
- const stop=()=>{setPlaying(false);clearTimeout(timerRef.current);window.speechSynthesis?.cancel();};
+ const stop=()=>{voiceAudioRef.current?.pause();setPlaying(false);clearTimeout(timerRef.current);window.speechSynthesis?.cancel();};
+ const voiceModelRef=useRef(null),voiceAudioRef=useRef(null),voiceAnalyserRef=useRef(null),voiceContextRef=useRef(null),voiceEnvelopeRef=useRef(null);
  const generateAINarration=async()=>{
-   const narration=scenes.map(s=>s.text.trim()).filter(Boolean).join(' ');
-   if(!narration){setStatus('Add some script text before generating narration');return;}
-   if(narration.length>4000){setStatus('AI narration is currently limited to 4,000 characters per generation');return;}
-   setGeneratingVoice(true);setStatus('Generating natural AI narration…');
+   if(generatingVoice||!scenes.length)return null;
+   setGeneratingVoice(true);setStatus('Loading local voice model…');
    try{
-     const response=await fetch('/api/tts',{method:'POST',headers:{'content-type':'application/json'},body:JSON.stringify({text:narration,speaker:'luna'})});
-     if(!response.ok){
-       let message='AI narration could not be generated.';
-       try{const data=await response.json();message=data.error||message;}catch{}
-       throw new Error(message);
+     if(!voiceModelRef.current){const {KokoroTTS}=await import('kokoro-js');voiceModelRef.current=await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX',{dtype:'q8',device:'wasm'});}
+     const parts=[],timed=[];let total=0;
+     for(const [i,scene] of scenes.entries()){
+       setStatus('Generating narration '+(i+1)+' / '+scenes.length);
+       const audio=await voiceModelRef.current.generate(scene.text,{voice:'af_heart'});
+       const samples=audio.audio;const rate=audio.sampling_rate||24000;
+       parts.push(samples);total+=samples.length;timed.push({...scene,duration:samples.length/rate});
      }
-     const blob=await response.blob();
-     if(!blob.size)throw new Error('The voice service returned an empty audio file.');
-     const nextUrl=URL.createObjectURL(blob);
-     if(audioUrl)URL.revokeObjectURL(audioUrl);
-     setAudioTrack({name:'FrameForge AI narration.mp3'});
-     setAudioUrl(nextUrl);
-     setStatus('AI narration ready — it will be included in your next video export');
-   }catch(error){
-     setStatus(error?.message||'AI narration failed. Please try again.');
-   }finally{
-     setGeneratingVoice(false);
-   }
+     const rate=24000,buffer=new ArrayBuffer(44+total*2),view=new DataView(buffer);
+     const str=(offset,t)=>{for(let i=0;i<t.length;i++)view.setUint8(offset+i,t.charCodeAt(i));};
+     str(0,'RIFF');view.setUint32(4,36+total*2,true);str(8,'WAVE');str(12,'fmt ');view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);view.setUint32(24,rate,true);view.setUint32(28,rate*2,true);view.setUint16(32,2,true);view.setUint16(34,16,true);str(36,'data');view.setUint32(40,total*2,true);
+     let n=0;const envelope=[];for(const part of parts)for(const sample of part){view.setInt16(44+n*2,Math.max(-1,Math.min(1,sample))*32767,true);const k=Math.floor(n/480);envelope[k]=(envelope[k]||0)+sample*sample/480;n++;}
+     voiceEnvelopeRef.current=envelope.map(v=>Math.sqrt(v));
+     const url=URL.createObjectURL(new Blob([buffer],{type:'audio/wav'}));if(audioUrl)URL.revokeObjectURL(audioUrl);
+     setAudioUrl(url);setAudioTrack({name:'Local AI narration.wav'});setScenes(timed);setStatus('Local narration ready');return {url,scenes:timed};
+   }catch(error){setStatus('Local narration failed: '+(error?.message||error));return null;}finally{setGeneratingVoice(false);}
  };
  useEffect(()=>{
    const host=viewportRef.current;
@@ -528,7 +525,7 @@ function App(){
          c.leftBrow.position.y=.30;c.rightBrow.position.y=.30;
          c.leftBrow.rotation.z=.42;c.rightBrow.rotation.z=-.42;
        }
-       if(talking){c.mouth.scale.y=Math.max(c.mouth.scale.y,1.15+Math.abs(Math.sin(elapsed*10))*1.05);}
+       if(talking){const audio=voiceAudioRef.current;const level=audio&&!audio.paused?voiceEnvelopeRef.current?.[Math.floor(audio.currentTime*50)]:null;c.mouth.visible=true;c.smile.visible=false;c.mouth.scale.y=level==null?1.15+Math.abs(Math.sin(elapsed*10))*1.05:1+Math.min(3,level*12);}
      };
      setFace(lead,expression,action==='talk'&&actor==='lead'&&playingRef.current);
      // Red character keeps a normal face unless the script explicitly establishes that it is blank.
@@ -556,6 +553,9 @@ function App(){
  },[format,leadColor,friendColor,cameraStyle,environment]);
  const play=()=>{if(!scenes.length)return;if(playing){stop();return;}setPlaying(true);setStatus('Preview playing');let idx=active;const advance=()=>{if(idx>=scenes.length){stop();setStatus('Preview complete');return;}sceneStartTimeRef.current=Date.now();setActive(idx);if(voice)speak(scenes[idx].text);const d=scenes[idx].duration*1000;idx++;timerRef.current=setTimeout(advance,d);};advance();};
  const exportVideo=async()=>{
+   const generated=voice&&!audioUrl?await generateAINarration():null;
+   if(voice&&!audioUrl&&!generated)return;
+   const exportScenes=generated?.scenes||scenes,exportAudio=generated?.url||audioUrl;
    const sourceCanvas=canvasRef.current;
    if(!sourceCanvas||!sourceCanvas.captureStream||!window.MediaRecorder){setStatus('Video export is not supported in this browser');return;}
    if(!scenes.length){setStatus('Generate at least one scene before exporting');return;}
@@ -597,15 +597,15 @@ function App(){
    drawComposite();
    const stream=outputCanvas.captureStream(30);
    let audioElement=null,audioContext=null,audioIncluded=false;
-   if(audioUrl){
+   if(exportAudio){
      try{
-       audioElement=new Audio(audioUrl);audioElement.preload='auto';
+       audioElement=new Audio(exportAudio);audioElement.preload='auto';
        audioContext=new (window.AudioContext||window.webkitAudioContext)();
        const source=audioContext.createMediaElementSource(audioElement);
        const destination=audioContext.createMediaStreamDestination();
        source.connect(destination);source.connect(audioContext.destination);
        destination.stream.getAudioTracks().forEach(track=>stream.addTrack(track));
-       await audioContext.resume();await audioElement.play();audioIncluded=true;
+       await audioContext.resume();voiceAudioRef.current=audioElement;audioIncluded=true;
      }catch(error){
        audioElement?.pause();audioElement=null;
        if(audioContext){try{await audioContext.close();}catch{}audioContext=null;}
@@ -618,7 +618,7 @@ function App(){
    const outputType=recorder.mimeType||supportedMime||'video/webm';
    chunksRef.current=[];recorderRef.current=recorder;
    recorder.ondataavailable=e=>{if(e.data.size)chunksRef.current.push(e.data);};
-   recorder.onstop=async()=>{
+   recorder.onstop=async()=>{setPlaying(false);
      cancelAnimationFrame(drawFrame);
      const blob=new Blob(chunksRef.current,{type:outputType});
      const url=URL.createObjectURL(blob);const a=document.createElement('a');
@@ -631,12 +631,12 @@ function App(){
      setStatus('Export complete: subtitles included'+(audioIncluded?' · audio track included':' · no uploaded audio')+' · '+extension.toUpperCase());
    };
    recorder.onerror=()=>{cancelAnimationFrame(drawFrame);audioElement?.pause();stream.getTracks().forEach(track=>track.stop());setStatus('Export failed. Try a shorter video or another browser.');};
-   recorder.start(1000);
+   recorder.start(1000);setPlaying(true);if(audioElement)await audioElement.play();
    let index=0;
    const advance=()=>{
-     if(index>=scenes.length){recorder.stop();return;}
+     if(index>=exportScenes.length){recorder.stop();return;}
      sceneStartTimeRef.current=Date.now();setActive(index);index++;
-     timerRef.current=setTimeout(advance,scenes[index-1].duration*1000);
+     timerRef.current=setTimeout(advance,exportScenes[index-1].duration*1000);
    };
    advance();
  };
