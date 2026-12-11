@@ -113,7 +113,7 @@ function App(){
  const rebuild=()=>{if(audioUrl)URL.revokeObjectURL(audioUrl);setAudioUrl('');setAudioTrack(null);voiceEnvelopeRef.current=null;const next=splitScript(script);setScenes(next);setActive(0);setPlaying(false);setStatus(`${next.length} scenes created`);};
  const editScene=(id,patch)=>setScenes(old=>old.map(s=>s.id===id?{...s,...patch}:s));
  const speak=(text)=>{if(!('speechSynthesis'in window)){setStatus('Speech synthesis is not supported in this browser');return;}window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);const voices=window.speechSynthesis.getVoices();if(voiceName!=='Default voice'){const v=voices.find(x=>x.name===voiceName);if(v)u.voice=v;}u.rate=rate;window.speechSynthesis.speak(u);};
- const stop=()=>{voiceAudioRef.current?.pause();setPlaying(false);clearTimeout(timerRef.current);window.speechSynthesis?.cancel();};
+ const stop=()=>{voiceAudioRef.current?.pause();playingRef.current=false;setPlaying(false);clearTimeout(timerRef.current);window.speechSynthesis?.cancel();};
  const voiceModelRef=useRef(null),voiceAudioRef=useRef(null),voiceAnalyserRef=useRef(null),voiceContextRef=useRef(null),voiceEnvelopeRef=useRef(null);
  const generateAINarration=async()=>{
    if(generatingVoice||!scenes.length)return null;
@@ -146,7 +146,7 @@ function App(){
    const camera=new THREE.PerspectiveCamera(48,1,0.1,300);
    camera.position.set(34,28,42);
    const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
-   renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,1.6));
+   renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,window.innerWidth<700?1:1.5));
    renderer.shadowMap.enabled=true;
    renderer.shadowMap.type=THREE.PCFSoftShadowMap;
    renderer.outputColorSpace=THREE.SRGBColorSpace;
@@ -369,9 +369,9 @@ function App(){
      const light=plan.lighting||environment;
      const sky=light==='night'?'#17243b':light==='sunset'?'#e9a17e':'#a9d4ee';
      scene.background.set(sky);scene.fog.color.set(sky);ambient.intensity=light==='night'?.85:light==='sunset'?1.65:2.1;sun.intensity=light==='night'?.72:light==='sunset'?2:2.6;sun.color.set(light==='night'?'#9fb9e8':light==='sunset'?'#ffa66e':'#fff0d5');
-     extraCharacters.forEach((c,i)=>{c.group.visible=i<(plan.extras||0);c.group.position.set(characters[1].group.position.x+2+i*1.8,0,characters[1].group.position.z+2);c.group.rotation.y=-.4;});
+     extraCharacters.forEach((c,i)=>{c.group.visible=i<(plan.extras||0)||timelineScenesRef.current[idx]?.actorOverride==='extra'+i;c.group.position.set(characters[1].group.position.x+2+i*1.8,0,characters[1].group.position.z+2);c.group.rotation.y=-.4;});
      ball.visible=plan.location==='sports';ball.material.color.set(plan.ballType==='basketball'?'#df8733':'#eeeeee');ballMarks.visible=plan.ballType!=='basketball';
-     const actionTimeline=sceneActionsRef.current[idx]||[{action:'idle',start:0,end:4}];
+     const actionTimeline=sceneActionsRef.current[idx]?.length?sceneActionsRef.current[idx]:[{action:'idle',start:0,end:4,actor:'lead'}];
      const sceneElapsed=playingRef.current?Math.max(0,(Date.now()-sceneStartTimeRef.current)/1000):0;
      const currentEvent=actionTimeline.find(event=>sceneElapsed>=event.start&&sceneElapsed<event.end)||actionTimeline[actionTimeline.length-1];
      const action=playingRef.current?currentEvent.action:'idle';
@@ -468,9 +468,10 @@ function App(){
      extraCharacters.forEach((c,i)=>{const acting=performer===c&&playingRef.current;const gait=acting&&moving?Math.sin(sceneElapsed*6):0;c.leftLeg.rotation.x=gait*.6;c.rightLeg.rotation.x=-gait*.6;c.leftArm.rotation.x=-gait*.5;c.rightArm.rotation.x=gait*.5;if(acting&&moving)c.group.position.z-=progress*2;if(acting&&action==='talk')c.rightArm.rotation.x=-.5+Math.sin(elapsed*4)*.2;});
      const interactionKey=idx+':'+currentEvent.start+':'+action+':'+actor;
      const fresh=interactionKey!==lastInteraction;
+     if(!playingRef.current){lastInteraction='';passTarget=null;}
      const now=performance.now();accumulator+=Math.min(.1,(now-lastPhysicsTime)/1000);lastPhysicsTime=now;
      const p=performer.group.position;
-     if(fresh){lastInteraction=interactionKey;passTarget=null;if(action==='eat')foodRemaining=1;
+     if(fresh&&playingRef.current){lastInteraction=interactionKey;passTarget=null;if(action==='eat')foodRemaining=1;
        if(ball.visible){ballBody.setTranslation({x:p.x,y:action==='shoot'?2:.45,z:p.z+1},true);ballBody.setLinvel({x:0,y:0,z:0},true);
          if(action==='pass'){const receiver=cast.find(c=>c!==performer&&c.group.visible);if(receiver){passTarget=receiver;const q=receiver.group.position;ballBody.setLinvel({x:(q.x-p.x)*2,y:1.8,z:(q.z-p.z-1)*2},true);}}
          else if(action==='kick')ballBody.setLinvel({x:0,y:1.2,z:8},true);
@@ -486,7 +487,7 @@ function App(){
        if(action==='kick'||action==='pass')performer.rightLeg.rotation.x=-Math.sin(progress*Math.PI)*1.1;
        if(action==='shoot')performer.rightArm.rotation.x=-2;
      }
-     while(accumulator>=1/60){physics.timestep=1/60;physics.step();accumulator-=1/60;}
+     if(playingRef.current&&ball.visible){while(accumulator>=1/60){physics.timestep=1/60;physics.step();accumulator-=1/60;}}else accumulator=0;
      const bp=ballBody.translation(),br=ballBody.rotation();ball.position.set(bp.x,bp.y,bp.z);ball.quaternion.set(br.x,br.y,br.z,br.w);
      const expression=sceneExpressionsRef.current[idx]||'neutral';
      const setFace=(c,kind,talking=false)=>{
@@ -520,7 +521,7 @@ function App(){
        }
        if(talking){const audio=voiceAudioRef.current;const level=audio&&!audio.paused?voiceEnvelopeRef.current?.[Math.floor(audio.currentTime*50)]:null;c.mouth.visible=true;c.smile.visible=false;c.mouth.scale.y=level==null?1.15+Math.abs(Math.sin(elapsed*10))*1.05:1+Math.min(3,level*12);}
      };
-     setFace(lead,expression,action==='talk'&&actor==='lead'&&playingRef.current);
+     setFace(lead,actor==='lead'?expression:'neutral',action==='talk'&&actor==='lead'&&playingRef.current);
      // Red character keeps a normal face unless the script explicitly establishes that it is blank.
      const redFaceBlank=sceneBlankFaceRef.current[idx]||false;
      [other.leftEye,other.rightEye,other.mouth,other.smile,other.leftBrow,other.rightBrow].forEach(feature=>{feature.visible=!redFaceBlank;});
@@ -576,7 +577,7 @@ function App(){
      renderer.render(scene,camera);
    };
    animate();
-   return ()=>{cancelAnimationFrame(frame);observer.disconnect();controls.dispose();renderer.dispose();scene.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose();}});if(renderer.domElement.parentNode===host)host.removeChild(renderer.domElement);canvasRef.current=null;};
+   return ()=>{cancelAnimationFrame(frame);observer.disconnect();controls.dispose();physics.free();renderer.dispose();scene.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose();}});if(renderer.domElement.parentNode===host)host.removeChild(renderer.domElement);canvasRef.current=null;};
  },[format,leadColor,friendColor,cameraStyle,environment]);
  const play=()=>{if(!scenes.length)return;if(playing){stop();return;}setPlaying(true);setStatus('Preview playing');let idx=active;const advance=()=>{if(idx>=scenes.length){stop();setStatus('Preview complete');return;}sceneStartTimeRef.current=Date.now();setActive(idx);if(voice)speak(scenes[idx].text);const d=scenes[idx].duration*1000;idx++;timerRef.current=setTimeout(advance,d);};advance();};
  const [exportResolution,setExportResolution]=useState(1080),[exportFps,setExportFps]=useState(30),[exportFormat,setExportFormat]=useState('auto'),[exporting,setExporting]=useState(false),[exportProgress,setExportProgress]=useState(0);
@@ -603,7 +604,7 @@ function App(){
      const sceneElapsed=Math.max(0,(Date.now()-sceneStartTimeRef.current)/1000);
      const fadeAlpha=Math.max(0,1-Math.min(1,sceneElapsed/.28));
      if(fadeAlpha>0){ctx.fillStyle='rgba(0,0,0,'+(fadeAlpha*.92)+')';ctx.fillRect(0,0,outputCanvas.width,outputCanvas.height);}
-     const caption=scenes[activeRef.current]?.captionOverride??scenes[activeRef.current]?.text??'';
+     const caption=exportScenes[activeRef.current]?.captionOverride??exportScenes[activeRef.current]?.text??'';
      if(captions&&caption){
        const fontSize=Math.max(15,Math.round(outputCanvas.width*.038));
        const lineHeight=fontSize*1.35;
@@ -665,7 +666,7 @@ function App(){
    };
    recorder.onerror=()=>{cleanup();setStatus('Export failed. Try a shorter video or another browser.');};
    if(cancelExportRef.current){cleanup();return;}
-   recorder.start(1000);setPlaying(true);
+   recorder.start(1000);playingRef.current=true;setPlaying(true);
    const started=performance.now();if(audioElement)await audioElement.play();
    const ends=[];let duration=0;for(const scene of exportScenes){duration+=Number(scene.duration);ends.push(duration);}
    let previous=-1;
