@@ -31,6 +31,13 @@ function classifyActionSequence(text,duration=4){
  add(/\b(?:looked at|stared at|watched|saw|noticed)\b/g,'look');
  add(/\b(?:appeared|showed up)\b/g,'appear');
  for(const e of found){if(e.action==='other-turn'||e.action==='appear-behind')e.actor='other';if(e.action==='lead-turn')e.actor='lead';if(e.action==='appear'&&/\b(?:message|notification|warning)\b/.test(t))e.action='screen-message';}
+ add(/\b(?:eat|eats|ate|eating|bites|bit|holding|holds|held)\b/g,'eat');
+ add(/\b(?:kick|kicks|kicked|kicking)\b/g,'kick');
+ add(/\b(?:pass|passes|passed|passing)\b/g,'pass');
+ add(/\b(?:dribble|dribbles|dribbled|dribbling)\b/g,'dribble');
+ add(/\b(?:shoot|shoots|shot|shooting)\b/g,'shoot');
+ add(/\b(?:bounce|bounces|bounced|bouncing)\b/g,'bounce');
+ for(const e of found){const prefix=t.slice(0,e.at);const matches=[...prefix.matchAll(/\b(blue|red|green|yellow|purple)(?: character| friend)?\b/g)];const last=matches.at(-1);if(last&&!/\b(?:i|he|she|they)\b/.test(prefix.slice(last.index+last[0].length)))e.actor=({blue:'lead',red:'other',green:'extra0',yellow:'extra1',purple:'extra2'})[last[1]];}
  found.sort((a,b)=>a.at-b.at);
  const unique=[];
  for(const item of found){if(!unique.length||unique[unique.length-1].action!==item.action||unique[unique.length-1].actor!==item.actor)unique.push(item);}
@@ -42,15 +49,19 @@ function classifyActionSequence(text,duration=4){
 }
 function classifyExpression(text){const t=text.toLowerCase();if(['terrified','scared','afraid','fear','panic','horror','scream','do not let him','ran away','chased','behind me'].some(x=>t.includes(x)))return 'scared';if(['surprise','surprised','shock','shocked','astonished','stunned','wide-eyed','suddenly','gasp','blank face','completely blank','could not believe','couldn\'t believe','no username','appeared'].some(x=>t.includes(x)))return 'surprised';if(['angry','furious','mad','annoyed','rage'].some(x=>t.includes(x)))return 'angry';if(['happy','smiled','laugh','excited','joy'].some(x=>t.includes(x)))return 'happy';if(['sad','cry','upset','disappointed'].some(x=>t.includes(x)))return 'sad';return 'neutral';}
 function planStory(scenes){
- let location='road',lighting=null,extras=0;
+ let location='road',lighting=null,extras=0,ballType='football';
  return scenes.map((scene,i)=>{
  const t=scene.text.toLowerCase();
  const previous=location;
+ if(/\b(?:green|yellow|purple) (?:character|friend)\b/.test(t))extras=3;
+ if(/\bbasketball\b/.test(t))ballType='basketball';else if(/\b(?:football|soccer)\b/.test(t))ballType='football';
  if(/\b(?:three friends|group of friends|crowd|classmates|teammates)\b/.test(t))extras=3;
  else if(/\b(?:another friend|third character|third friend)\b/.test(t))extras=Math.max(extras,1);
  const food=/\b(?:food|pizza|burger|sandwich|lunch|dinner|breakfast|restaurant|cafe|eat|ate|eating)\b/.test(t);
  const sport=/\b(?:football|soccer|basketball|sports|kick|kicked|ball|match)\b/.test(t);
- if(sport)location='sports';
+ if(/\b(?:bedroom|living room|kitchen|inside the house|inside my house)\b/.test(t))location='interior';
+ else if(/\b(?:classroom|school)\b/.test(t))location='classroom';
+ else if(sport)location='sports';
  else if(food)location='cafe';
  else if(/\b(?:park|playground|fountain)\b/.test(t))location='park';
  else if(/\b(?:shop|store|market)\b/.test(t))location='shop';
@@ -61,7 +72,7 @@ function planStory(scenes){
  else if(/\b(?:morning|daylight|noon|sunrise)\b/.test(t))lighting='day';
  const events=classifyActionSequence(scene.text,scene.duration);
  const shot=/\b(?:blank face|completely blank|surprise|shocked|terrified)\b/.test(t)?'reaction':events.some(e=>e.action==='talk')?'dialogue':events.some(e=>e.action==='run')?'movement':i===0||location!==previous?'establish':'pair';
- return {location,lighting,shot,extras,food,sport,ballType:t.includes('basketball')?'basketball':'football'};
+ return {location,lighting,shot,extras,food,sport,ballType};
  });
 }
 function App(){
@@ -303,6 +314,10 @@ function App(){
    const ballMarks=new THREE.Group();ball.add(ballMarks);
    for(const p of [[0,0,.41],[0,0,-.41],[.41,0,0],[-.41,0,0],[0,.41,0]]){const mark=new THREE.Mesh(new THREE.SphereGeometry(.12,8,6),mat('#222222'));mark.position.set(...p);ballMarks.add(mark);}
    ball.visible=false;
+   const hoop=box(2,.15,.15,mat('#e76c32'),35,4,79);box(.2,4,.2,dark,35,2,81);box(3,1.8,.15,white,35,4.5,80);
+   const foodProp=new THREE.Group();scene.add(foodProp);const foodBun=new THREE.Mesh(new THREE.SphereGeometry(.27,16,8),mat('#dca34f'));foodBun.scale.y=.55;foodProp.add(foodBun);const patty=new THREE.Mesh(new THREE.BoxGeometry(.48,.09,.48),mat('#67402b'));foodProp.add(patty);foodProp.visible=false;
+   for(const [x,z] of [[-65,65],[-65,-65]]){box(16,.2,14,mat('#d7c5a9'),x,.1,z);box(16,5,.25,mat('#e6ded0'),x,2.5,z-7);box(.25,5,14,mat('#e6ded0'),x-8,2.5,z);}
+   box(5,.7,2,mat('#527fa1'),-69,.6,61);box(5,1.6,.5,mat('#527fa1'),-69,1.3,60);box(3,.2,2,mat('#a7794c'),-65,1.2,65);box(3,.2,2,mat('#a7794c'),-69,1.1,-65);box(3,.2,2,mat('#a7794c'),-62,1.1,-65);box(7,2.5,.15,mat('#345d48'),-65,3,-71.8);
    // Parked compact cars add scale and life to the connected neighbourhood.
    const car=(x,z,color)=>{
      box(4.2,.68,2.05,mat(color),x,.72,z);
@@ -340,7 +355,7 @@ function App(){
    ];
    const desiredPos=new THREE.Vector3(),desiredTarget=new THREE.Vector3();
    let poseSceneIndex=-1,lastPlan=null;
-   const anchors={road:[0,7],house:[-30,40],park:[35,-33],shop:[4,-52],cafe:[-30,-57],sports:[35,65]};
+   const anchors={road:[0,7],house:[-30,40],park:[35,-33],shop:[4,-52],cafe:[-30,-57],sports:[35,65],interior:[-64,65],classroom:[-65,-61]};
    const sceneLeadStart=new THREE.Vector3(),sceneOtherStart=new THREE.Vector3();
    const animate=()=>{
      frame=requestAnimationFrame(animate);
@@ -365,7 +380,7 @@ function App(){
      const action=playingRef.current?currentEvent.action:'idle';
      const actor=currentEvent.actor||'lead';
      const activeTime=sceneElapsed;
-     if(ball.visible){ball.position.set(35+Math.sin(sceneElapsed*1.5)*2,.55,65);ball.rotation.x=sceneElapsed*2;}
+     
      const lead=characters[0],other=characters[1];
      if(idx!==poseSceneIndex||lastPlan!==plan.location){
        if(idx===0||lastPlan!==plan.location||idx<poseSceneIndex){const [x,z]=anchors[plan.location]||anchors.road;lead.group.position.set(x-1.6,0,z);other.group.position.set(x+1.6,0,z+1.5);lead.group.rotation.y=0;other.group.rotation.y=0;}
@@ -450,6 +465,13 @@ function App(){
        speaker.leftArm.rotation.z=Math.sin(elapsed*2.8)*.16-.15;
        speaker.rightArm.rotation.z=-Math.sin(elapsed*2.8)*.16+.15;
      }
+     const cast=[lead,other,...extraCharacters];
+     const performer=cast[({lead:0,other:1,extra0:2,extra1:3,extra2:4})[actor]??0];
+     const progress=THREE.MathUtils.clamp((sceneElapsed-currentEvent.start)/Math.max(.1,currentEvent.end-currentEvent.start),0,1);
+     extraCharacters.forEach((c,i)=>{const acting=performer===c&&playingRef.current;const gait=acting&&moving?Math.sin(sceneElapsed*6):0;c.leftLeg.rotation.x=gait*.6;c.rightLeg.rotation.x=-gait*.6;c.leftArm.rotation.x=-gait*.5;c.rightArm.rotation.x=gait*.5;if(acting&&moving)c.group.position.z-=progress*2;if(acting&&action==='talk')c.rightArm.rotation.x=-.5+Math.sin(elapsed*4)*.2;});
+     foodProp.visible=action==='eat';
+     if(foodProp.visible){performer.rightArm.rotation.x=-1.8;performer.rightArm.elbow.rotation.x=-.65;performer.rightArm.wrist.getWorldPosition(foodProp.position);}
+     if(ball.visible){const p=performer.group.position;ball.position.set(p.x,.45,p.z+1);if(action==='kick'||action==='pass'){performer.rightLeg.rotation.x=-Math.sin(progress*Math.PI)*1.1;ball.position.x+=progress*(action==='pass'?4:0);ball.position.z+=progress*5;}else if(action==='dribble'||action==='bounce'){ball.position.y=plan.ballType==='basketball'?.45+Math.abs(Math.sin(progress*12))*2:.45;ball.position.z+=Math.sin(progress*10)*.5;performer.rightArm.rotation.x=-.6;}else if(action==='shoot'){performer.rightArm.rotation.x=-2;ball.position.z=THREE.MathUtils.lerp(p.z+1,79,progress);ball.position.y=.9+Math.sin(progress*Math.PI)*5+progress*3;}ball.rotation.x=progress*8;}
      const expression=sceneExpressionsRef.current[idx]||'neutral';
      const setFace=(c,kind,talking=false)=>{
        c.mouth.visible=true;c.smile.visible=false;
@@ -487,6 +509,7 @@ function App(){
      const redFaceBlank=sceneBlankFaceRef.current[idx]||false;
      [other.leftEye,other.rightEye,other.mouth,other.smile,other.leftBrow,other.rightBrow].forEach(feature=>{feature.visible=!redFaceBlank;});
      if(!redFaceBlank)setFace(other,actor==='other'?expression:'neutral',action==='talk'&&actor==='other'&&playingRef.current);
+     extraCharacters.forEach(c=>setFace(c,performer===c?expression:'neutral',performer===c&&action==='talk'));
      // Subtle periodic blinks and small eye glances keep faces alive without dance-like motion.
      characters.forEach((c,i)=>{
        const blinkPhase=(elapsed+i*1.35)%4.1;
