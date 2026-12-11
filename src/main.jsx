@@ -42,11 +42,17 @@ function classifyActionSequence(text,duration=4){
 }
 function classifyExpression(text){const t=text.toLowerCase();if(['terrified','scared','afraid','fear','panic','horror','scream','do not let him','ran away','chased','behind me'].some(x=>t.includes(x)))return 'scared';if(['surprise','surprised','shock','shocked','astonished','stunned','wide-eyed','suddenly','gasp','blank face','completely blank','could not believe','couldn\'t believe','no username','appeared'].some(x=>t.includes(x)))return 'surprised';if(['angry','furious','mad','annoyed','rage'].some(x=>t.includes(x)))return 'angry';if(['happy','smiled','laugh','excited','joy'].some(x=>t.includes(x)))return 'happy';if(['sad','cry','upset','disappointed'].some(x=>t.includes(x)))return 'sad';return 'neutral';}
 function planStory(scenes){
- let location='road',lighting=null;
+ let location='road',lighting=null,extras=0;
  return scenes.map((scene,i)=>{
  const t=scene.text.toLowerCase();
  const previous=location;
- if(/\b(?:park|playground|fountain)\b/.test(t))location='park';
+ if(/\b(?:three friends|group of friends|crowd|classmates|teammates)\b/.test(t))extras=3;
+ else if(/\b(?:another friend|third character|third friend)\b/.test(t))extras=Math.max(extras,1);
+ const food=/\b(?:food|pizza|burger|sandwich|lunch|dinner|breakfast|restaurant|cafe|eat|ate|eating)\b/.test(t);
+ const sport=/\b(?:football|soccer|basketball|sports|kick|kicked|ball|match)\b/.test(t);
+ if(sport)location='sports';
+ else if(food)location='cafe';
+ else if(/\b(?:park|playground|fountain)\b/.test(t))location='park';
  else if(/\b(?:shop|store|market)\b/.test(t))location='shop';
  else if(/\b(?:house|home|front door)\b/.test(t))location='house';
  else if(/\b(?:road|street|intersection)\b/.test(t))location='road';
@@ -55,7 +61,7 @@ function planStory(scenes){
  else if(/\b(?:morning|daylight|noon|sunrise)\b/.test(t))lighting='day';
  const events=classifyActionSequence(scene.text,scene.duration);
  const shot=/\b(?:blank face|completely blank|surprise|shocked|terrified)\b/.test(t)?'reaction':events.some(e=>e.action==='talk')?'dialogue':events.some(e=>e.action==='run')?'movement':i===0||location!==previous?'establish':'pair';
- return {location,lighting,shot};
+ return {location,lighting,shot,extras,food,sport,ballType:t.includes('basketball')?'basketball':'football'};
  });
 }
 function App(){
@@ -221,6 +227,8 @@ function App(){
    const friendCharacter=character(2.05,8.5,friendColor,'#382a20','#e0ad83',1.2);
    // Facial visibility is controlled by each script, not by character color.
    const characters=[leadCharacter,friendCharacter];
+   const extraCharacters=['#48a56b','#e4b34d','#9165c8'].map((color,i)=>character(5+i*2,9,color,'#392c24','#d4a17b',1.2));
+   extraCharacters.forEach(c=>c.group.visible=false);
    const basePositions=characters.map(c=>c.group.position.clone());
    const actionPositions=[new THREE.Vector3(-1.15,0,7),new THREE.Vector3(2.05,0,8.5)];
    // A small character nameplate-style marker in the environment.
@@ -275,6 +283,26 @@ function App(){
    const swingTop=box(4.8,.2,.2,mat('#4a5968'),55,3.5,-35);
    for(const x of [53,57]){const post=box(.18,3.5,.18,mat('#4a5968'),x,1.8,-35);post.rotation.z=x===53?-.08:.08;}
    for(const x of [54,56]){box(.06,1.8,.06,mat('#65717e'),x,2.45,-35);box(1.1,.16,.5,mat('#d77b45'),x,1.5,-35);}
+   // Story-ready cafe and sports field.
+   box(15,.2,12,mat('#d9c5a4'),-30,.12,-62,false);
+   for(const x of [-34,-26]){
+     box(2.5,.18,2,mat('#a7794c'),x,1.45,-62);
+     box(.25,1.4,.25,mat('#494949'),x,.7,-62);
+     for(const z of [-64,-60]){box(1,.18,1,mat('#a7794c'),x,.75,z);box(.15,.75,.15,mat('#494949'),x,.38,z);}
+     const plate=new THREE.Mesh(new THREE.CylinderGeometry(.48,.48,.06,24),white);plate.position.set(x,1.58,-62);scene.add(plate);
+     const bun=new THREE.Mesh(new THREE.SphereGeometry(.3,16,8),mat('#dca34f'));bun.scale.y=.45;bun.position.set(x,1.72,-62);scene.add(bun);
+     box(.48,.09,.48,mat('#67402b'),x,1.64,-62);
+     box(.52,.04,.52,mat('#75aa42'),x,1.69,-62);
+     const cup=new THREE.Mesh(new THREE.CylinderGeometry(.15,.12,.42,16),mat('#d95f50'));cup.position.set(x+.8,1.75,-62);scene.add(cup);
+   }
+   box(26,.15,34,mat('#489b50'),35,.12,65,false);
+   for(const x of [22,48])box(.12,.03,34,white,x,.22,65,false);
+   for(const z of [48,65,82])box(26,.03,.12,white,35,.22,z,false);
+   for(const z of [48,82]){for(const x of [31,39])box(.16,2.8,.16,white,x,1.5,z);box(8,.16,.16,white,35,2.9,z);}
+   const ball=new THREE.Mesh(new THREE.SphereGeometry(.42,20,14),mat('#eeeeee'));ball.castShadow=true;scene.add(ball);
+   const ballMarks=new THREE.Group();ball.add(ballMarks);
+   for(const p of [[0,0,.41],[0,0,-.41],[.41,0,0],[-.41,0,0],[0,.41,0]]){const mark=new THREE.Mesh(new THREE.SphereGeometry(.12,8,6),mat('#222222'));mark.position.set(...p);ballMarks.add(mark);}
+   ball.visible=false;
    // Parked compact cars add scale and life to the connected neighbourhood.
    const car=(x,z,color)=>{
      box(4.2,.68,2.05,mat(color),x,.72,z);
@@ -312,7 +340,7 @@ function App(){
    ];
    const desiredPos=new THREE.Vector3(),desiredTarget=new THREE.Vector3();
    let poseSceneIndex=-1,lastPlan=null;
-   const anchors={road:[0,7],house:[-30,40],park:[35,-33],shop:[4,-52]};
+   const anchors={road:[0,7],house:[-30,40],park:[35,-33],shop:[4,-52],cafe:[-30,-57],sports:[35,65]};
    const sceneLeadStart=new THREE.Vector3(),sceneOtherStart=new THREE.Vector3();
    const animate=()=>{
      frame=requestAnimationFrame(animate);
@@ -321,6 +349,8 @@ function App(){
      const light=plan.lighting||environment;
      const sky=light==='night'?'#17243b':light==='sunset'?'#e9a17e':'#a9d4ee';
      scene.background.set(sky);scene.fog.color.set(sky);ambient.intensity=light==='night'?.85:light==='sunset'?1.65:2.1;sun.intensity=light==='night'?.72:light==='sunset'?2:2.6;sun.color.set(light==='night'?'#9fb9e8':light==='sunset'?'#ffa66e':'#fff0d5');
+     extraCharacters.forEach((c,i)=>{c.group.visible=i<(plan.extras||0);c.group.position.set(characters[1].group.position.x+2+i*1.8,0,characters[1].group.position.z+2);c.group.rotation.y=-.4;});
+     ball.visible=plan.location==='sports';ball.material.color.set(plan.ballType==='basketball'?'#df8733':'#eeeeee');ballMarks.visible=plan.ballType!=='basketball';
      const pairMidX=(characters[0].group.position.x+characters[1].group.position.x)*.5;
      const pairMidZ=(characters[0].group.position.z+characters[1].group.position.z)*.5;
      const shot=cameraShots[({establish:0,pair:2,dialogue:3,reaction:5,movement:1})[plan.shot]??2];
@@ -335,6 +365,7 @@ function App(){
      const action=playingRef.current?currentEvent.action:'idle';
      const actor=currentEvent.actor||'lead';
      const activeTime=sceneElapsed;
+     if(ball.visible){ball.position.set(35+Math.sin(sceneElapsed*1.5)*2,.55,65);ball.rotation.x=sceneElapsed*2;}
      const lead=characters[0],other=characters[1];
      if(idx!==poseSceneIndex||lastPlan!==plan.location){
        if(idx===0||lastPlan!==plan.location||idx<poseSceneIndex){const [x,z]=anchors[plan.location]||anchors.road;lead.group.position.set(x-1.6,0,z);other.group.position.set(x+1.6,0,z+1.5);lead.group.rotation.y=0;other.group.rotation.y=0;}
