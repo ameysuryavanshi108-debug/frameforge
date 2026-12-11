@@ -20,6 +20,7 @@ export default {
     const url = new URL(request.url);
 
     if (url.pathname === "/api/tts") {
+      if (env.ENABLE_CLOUD_TTS !== "true") return json({ error: "Cloud narration disabled; use local narration." }, 503);
       if (request.method !== "POST") {
         return json({ error: "Use POST to generate narration." }, 405);
       }
