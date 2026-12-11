@@ -41,6 +41,23 @@ function classifyActionSequence(text,duration=4){
  return unique.map(item=>{const span=duration*(weight[item.action]||1)/totalWeight;const event={action:item.action,actor:item.actor,start:cursor,end:cursor+span};cursor+=span;return event;});
 }
 function classifyExpression(text){const t=text.toLowerCase();if(['terrified','scared','afraid','fear','panic','horror','scream','do not let him','ran away','chased','behind me'].some(x=>t.includes(x)))return 'scared';if(['surprise','surprised','shock','shocked','astonished','stunned','wide-eyed','suddenly','gasp','blank face','completely blank','could not believe','couldn\'t believe','no username','appeared'].some(x=>t.includes(x)))return 'surprised';if(['angry','furious','mad','annoyed','rage'].some(x=>t.includes(x)))return 'angry';if(['happy','smiled','laugh','excited','joy'].some(x=>t.includes(x)))return 'happy';if(['sad','cry','upset','disappointed'].some(x=>t.includes(x)))return 'sad';return 'neutral';}
+function planStory(scenes){
+ let location='road',lighting=null;
+ return scenes.map((scene,i)=>{
+ const t=scene.text.toLowerCase();
+ const previous=location;
+ if(/\b(?:park|playground|fountain)\b/.test(t))location='park';
+ else if(/\b(?:shop|store|market)\b/.test(t))location='shop';
+ else if(/\b(?:house|home|front door)\b/.test(t))location='house';
+ else if(/\b(?:road|street|intersection)\b/.test(t))location='road';
+ if(/\b(?:night|midnight|[1-5]\s*a\.?m\.?)\b/.test(t))lighting='night';
+ else if(/\b(?:sunset|evening|dusk)\b/.test(t))lighting='sunset';
+ else if(/\b(?:morning|daylight|noon|sunrise)\b/.test(t))lighting='day';
+ const events=classifyActionSequence(scene.text,scene.duration);
+ const shot=/\b(?:blank face|completely blank|surprise|shocked|terrified)\b/.test(t)?'reaction':events.some(e=>e.action==='talk')?'dialogue':events.some(e=>e.action==='run')?'movement':i===0||location!==previous?'establish':'pair';
+ return {location,lighting,shot};
+ });
+}
 function App(){
  const [savedProject]=useState(()=>{try{const raw=localStorage.getItem('frameforge-project-v1');return raw?JSON.parse(raw):null;}catch{return null;}});
  const [script,setScript]=useState(()=>savedProject?.script||starter), [scenes,setScenes]=useState(()=>Array.isArray(savedProject?.scenes)&&savedProject.scenes.length?savedProject.scenes:splitScript(starter));
@@ -52,6 +69,8 @@ function App(){
  const [audioTrack,setAudioTrack]=useState(null),[audioUrl,setAudioUrl]=useState(''),[generatingVoice,setGeneratingVoice]=useState(false);
  const canvasRef=useRef(null), viewportRef=useRef(null), timerRef=useRef(null), recorderRef=useRef(null), chunksRef=useRef([]), activeRef=useRef(0), playingRef=useRef(false);
  const current=scenes[active]||scenes[0];
+ const storyPlanRef=useRef([]);
+ storyPlanRef.current=planStory(scenes);
  const sceneActionsRef=useRef([]);
  sceneActionsRef.current=scenes.map(item=>item.action&&item.action!=='auto'?[{action:item.action,start:0,end:item.duration}]:classifyActionSequence(item.text,item.duration));
  const sceneDurationsRef=useRef([]);
@@ -125,7 +144,7 @@ function App(){
    controls.minDistance=12;
    controls.maxDistance=105;
    const nightMode=environment==='night',sunsetMode=environment==='sunset';
-   scene.add(new THREE.HemisphereLight(nightMode?0x7187b9:sunsetMode?0xffd3a0:0xe8f5ff,nightMode?0x263044:0x65734b,nightMode?.85:sunsetMode?1.65:2.1));
+   const ambient=new THREE.HemisphereLight(nightMode?0x7187b9:sunsetMode?0xffd3a0:0xe8f5ff,nightMode?0x263044:0x65734b,nightMode?.85:sunsetMode?1.65:2.1);scene.add(ambient);
    const sun=new THREE.DirectionalLight(nightMode?0x9fb9e8:sunsetMode?0xffa66e:0xfff0d5,nightMode?.72:sunsetMode?2:2.6);
    sun.position.set(-35,55,28);sun.castShadow=true;
    sun.shadow.mapSize.set(2048,2048);
@@ -292,14 +311,19 @@ function App(){
      {p:new THREE.Vector3(0,6,11),t:new THREE.Vector3(0,1.7,7)}
    ];
    const desiredPos=new THREE.Vector3(),desiredTarget=new THREE.Vector3();
-   let poseSceneIndex=-1;
+   let poseSceneIndex=-1,lastPlan=null;
+   const anchors={road:[0,7],house:[-30,40],park:[35,-33],shop:[4,-52]};
    const sceneLeadStart=new THREE.Vector3(),sceneOtherStart=new THREE.Vector3();
    const animate=()=>{
      frame=requestAnimationFrame(animate);
      const elapsed=clock.getElapsedTime(),idx=activeRef.current;
+     const plan=storyPlanRef.current[idx]||{location:'road',shot:'pair'};
+     const light=plan.lighting||environment;
+     const sky=light==='night'?'#17243b':light==='sunset'?'#e9a17e':'#a9d4ee';
+     scene.background.set(sky);scene.fog.color.set(sky);ambient.intensity=light==='night'?.85:light==='sunset'?1.65:2.1;sun.intensity=light==='night'?.72:light==='sunset'?2:2.6;sun.color.set(light==='night'?'#9fb9e8':light==='sunset'?'#ffa66e':'#fff0d5');
      const pairMidX=(characters[0].group.position.x+characters[1].group.position.x)*.5;
      const pairMidZ=(characters[0].group.position.z+characters[1].group.position.z)*.5;
-     const shot=cameraShots[idx%cameraShots.length];
+     const shot=cameraShots[({establish:0,pair:2,dialogue:3,reaction:5,movement:1})[plan.shot]??2];
      const framing=cameraStyle==='wide'?1.42:cameraStyle==='close'?0.68:1;
      desiredTarget.set(pairMidX+shot.t.x,shot.t.y,pairMidZ+shot.t.z-7);
      desiredPos.set(pairMidX+shot.p.x*framing,Math.max(4,shot.p.y*framing),pairMidZ+(shot.p.z-7)*framing);
@@ -312,7 +336,9 @@ function App(){
      const actor=currentEvent.actor||'lead';
      const activeTime=sceneElapsed;
      const lead=characters[0],other=characters[1];
-     if(idx!==poseSceneIndex){
+     if(idx!==poseSceneIndex||lastPlan!==plan.location){
+       if(idx===0||lastPlan!==plan.location||idx<poseSceneIndex){const [x,z]=anchors[plan.location]||anchors.road;lead.group.position.set(x-1.6,0,z);other.group.position.set(x+1.6,0,z+1.5);lead.group.rotation.y=0;other.group.rotation.y=0;}
+       lastPlan=plan.location;
        poseSceneIndex=idx;
        sceneLeadStart.copy(lead.group.position);
        sceneOtherStart.copy(other.group.position);
@@ -379,7 +405,7 @@ function App(){
      }else if(action==='lead-turn'){
        faceTarget(lead,lead.group.position,other.group.position);
      }else if(action==='look'){
-       faceTarget(lead,lead.group.position,other.group.position);
+       if(actor==='other')faceTarget(other,other.group.position,lead.group.position);else faceTarget(lead,lead.group.position,other.group.position);
      }else if(action==='appear-behind'){
        faceTarget(other,other.group.position,lead.group.position);
      }else if(moving&&actor==='other'){
