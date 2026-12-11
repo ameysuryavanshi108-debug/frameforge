@@ -57,7 +57,7 @@ function planStory(scenes){
  const previous=location;
  if(/\b(?:green|yellow|purple) (?:character|friend)\b/.test(t))extras=3;
  if(/\bbasketball\b/.test(t))ballType='basketball';else if(/\b(?:football|soccer)\b/.test(t))ballType='football';
- if(/\b(?:three friends|group of friends|crowd|classmates|teammates)\b/.test(t))extras=3;
+ if(/\b(?:five friends|four friends|three friends|group of friends|crowd|classmates|teammates)\b/.test(t))extras=3;
  else if(/\b(?:another friend|third character|third friend)\b/.test(t))extras=Math.max(extras,1);
  const food=/\b(?:food|pizza|burger|sandwich|lunch|dinner|breakfast|restaurant|cafe|eat|ate|eating)\b/.test(t);
  const sport=/\b(?:football|soccer|basketball|sports|kick|kicked|ball|match)\b/.test(t);
@@ -134,7 +134,7 @@ function App(){
      voiceEnvelopeRef.current=envelope.map(v=>Math.sqrt(v));
      const url=URL.createObjectURL(new Blob([buffer],{type:'audio/wav'}));if(audioUrl)URL.revokeObjectURL(audioUrl);
      setAudioUrl(url);setAudioTrack({name:'Local AI narration.wav'});setScenes(timed);setStatus('Local narration ready');return {url,scenes:timed};
-   }catch(error){setStatus('Local narration failed: '+(error?.message||error));return null;}finally{setGeneratingVoice(false);}
+   }catch(error){voiceModelRef.current=null;setStatus('Narration download or generation failed. Retry on Wi-Fi, upload audio, or disable voice to export silently. '+(error?.message||error));return null;}finally{setGeneratingVoice(false);}
  };
  useEffect(()=>{
    const host=viewportRef.current;
@@ -369,7 +369,7 @@ function App(){
      const light=plan.lighting||environment;
      const sky=light==='night'?'#17243b':light==='sunset'?'#e9a17e':'#a9d4ee';
      scene.background.set(sky);scene.fog.color.set(sky);ambient.intensity=light==='night'?.85:light==='sunset'?1.65:2.1;sun.intensity=light==='night'?.72:light==='sunset'?2:2.6;sun.color.set(light==='night'?'#9fb9e8':light==='sunset'?'#ffa66e':'#fff0d5');
-     extraCharacters.forEach((c,i)=>{c.group.visible=i<(plan.extras||0)||timelineScenesRef.current[idx]?.actorOverride==='extra'+i;c.group.position.set(characters[1].group.position.x+2+i*1.8,0,characters[1].group.position.z+2);c.group.rotation.y=-.4;});
+     extraCharacters.forEach((c,i)=>{c.group.visible=i<(plan.extras||0)||timelineScenesRef.current[idx]?.actorOverride==='extra'+i;});
      ball.visible=plan.location==='sports';ball.material.color.set(plan.ballType==='basketball'?'#df8733':'#eeeeee');ballMarks.visible=plan.ballType!=='basketball';
      const actionTimeline=sceneActionsRef.current[idx]?.length?sceneActionsRef.current[idx]:[{action:'idle',start:0,end:4,actor:'lead'}];
      const sceneElapsed=playingRef.current?Math.max(0,(Date.now()-sceneStartTimeRef.current)/1000):0;
@@ -381,6 +381,8 @@ function App(){
      const lead=characters[0],other=characters[1];
      if(idx!==poseSceneIndex||lastPlan!==plan.location){
        if(idx===0||lastPlan!==plan.location||idx<poseSceneIndex){const [x,z]=anchors[plan.location]||anchors.road;lead.group.position.set(x-1.6,0,z);other.group.position.set(x+1.6,0,z+1.5);lead.group.rotation.y=0;other.group.rotation.y=0;}
+       const [cx,cz]=anchors[plan.location]||anchors.road;
+       if(lastPlan!==plan.location||idx===0||idx<poseSceneIndex){extraCharacters.forEach((c,i)=>{const angle=(i+1)*Math.PI/2.6;c.group.position.set(cx+Math.cos(angle)*3.4,0,cz+Math.sin(angle)*3.4);c.group.rotation.y=Math.atan2(cx-c.group.position.x,cz-c.group.position.z);});}
        lastPlan=plan.location;
        poseSceneIndex=idx;
        sceneLeadStart.copy(lead.group.position);
@@ -458,14 +460,14 @@ function App(){
        faceTarget(lead,lead.group.position,mover);
      }
      if(action==='talk'){
-       const speaker=actor==='other'?other:lead;
+       const speaker=({lead,other,extra0:extraCharacters[0],extra1:extraCharacters[1],extra2:extraCharacters[2]})[actor]||lead;
        speaker.leftArm.rotation.z=Math.sin(elapsed*2.8)*.16-.15;
        speaker.rightArm.rotation.z=-Math.sin(elapsed*2.8)*.16+.15;
      }
      const cast=[lead,other,...extraCharacters];
      const performer=cast[({lead:0,other:1,extra0:2,extra1:3,extra2:4})[actor]??0];
      const progress=THREE.MathUtils.clamp((sceneElapsed-currentEvent.start)/Math.max(.1,currentEvent.end-currentEvent.start),0,1);
-     extraCharacters.forEach((c,i)=>{const acting=performer===c&&playingRef.current;const gait=acting&&moving?Math.sin(sceneElapsed*6):0;c.leftLeg.rotation.x=gait*.6;c.rightLeg.rotation.x=-gait*.6;c.leftArm.rotation.x=-gait*.5;c.rightArm.rotation.x=gait*.5;if(acting&&moving)c.group.position.z-=progress*2;if(acting&&action==='talk')c.rightArm.rotation.x=-.5+Math.sin(elapsed*4)*.2;});
+     extraCharacters.forEach((c,i)=>{const acting=performer===c&&playingRef.current;const gait=acting&&moving?Math.sin(sceneElapsed*6):0;c.leftLeg.rotation.x=gait*.6;c.rightLeg.rotation.x=-gait*.6;c.leftArm.rotation.x=-gait*.5;c.rightArm.rotation.x=gait*.5;if(acting&&moving){const target=lead.group.position;const dx=target.x-c.group.position.x,dz=target.z-c.group.position.z;const d=Math.hypot(dx,dz);if(d>2.2){const speed=action==='run'?.065:.025;c.group.position.x+=dx/d*speed;c.group.position.z+=dz/d*speed;faceTarget(c,c.group.position,target);}}if(acting&&action==='talk')c.rightArm.rotation.x=-.5+Math.sin(elapsed*4)*.2;});
      const interactionKey=idx+':'+currentEvent.start+':'+action+':'+actor;
      const fresh=interactionKey!==lastInteraction;
      if(!playingRef.current){lastInteraction='';passTarget=null;}
@@ -568,6 +570,7 @@ function App(){
        offset.set(radius+8,8,radius+11);
      }
      if(indoor){offset.x=THREE.MathUtils.clamp(offset.x,-3,3);offset.y=Math.min(offset.y,2.6);offset.z=Math.min(offset.z,6);}
+     if(visibleCast.length>2&& !['talk','eat'].includes(action)&&!reaction){offset.z=Math.max(offset.z,radius*2.5+5);offset.y=Math.max(offset.y,4.5);}
      offset.multiplyScalar(framing);
      desiredTarget.copy(target);desiredPos.copy(target).add(offset);
      const cutKey=idx+':'+currentEvent.start+':'+action+':'+actor;
@@ -669,11 +672,15 @@ function App(){
    recorder.start(1000);playingRef.current=true;setPlaying(true);
    const started=performance.now();if(audioElement)await audioElement.play();
    const ends=[];let duration=0;for(const scene of exportScenes){duration+=Number(scene.duration);ends.push(duration);}
+   if(!Number.isFinite(duration)||duration<=0)throw new Error('Invalid scene duration');
+   const deadline=setTimeout(()=>{if(recorder.state==='recording')recorder.stop();},Math.ceil(duration*1000)+750);
+   recorder.addEventListener('stop',()=>clearTimeout(deadline),{once:true});
    let previous=-1;
    const advance=()=>{
      if(recorder.state==='inactive')return;
      if(cancelExportRef.current){recorder.stop();return;}
-     const elapsed=audioElement&&!audioElement.ended?audioElement.currentTime:(performance.now()-started)/1000;
+     const wallElapsed=(performance.now()-started)/1000;
+     const elapsed=audioElement&&!audioElement.ended?Math.min(wallElapsed+.25,audioElement.currentTime):wallElapsed;
      if(elapsed>=duration){recorder.stop();return;}
      const index=ends.findIndex(end=>elapsed<end);
      if(index!==previous){previous=index;activeRef.current=index;setActive(index);}
