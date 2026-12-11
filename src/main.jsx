@@ -119,7 +119,7 @@ function App(){
    if(generatingVoice||!scenes.length)return null;
    setGeneratingVoice(true);setStatus('Loading local voice model…');
    try{
-     if(!voiceModelRef.current){const {KokoroTTS}=await import('kokoro-js');let failure;for(const dtype of ['q8','q4']){try{setStatus('Downloading local voice model ('+dtype+')…');voiceModelRef.current=await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX',{dtype,device:'wasm'});break;}catch(e){failure=e;}}if(!voiceModelRef.current)throw failure;}
+     if(!voiceModelRef.current){const {env}=await import('@huggingface/transformers');env.allowLocalModels=false;env.useBrowserCache=true;if(env.backends?.onnx?.wasm){env.backends.onnx.wasm.wasmPaths=new URL('/onnx/',window.location.origin).href;env.backends.onnx.wasm.numThreads=1;env.backends.onnx.wasm.proxy=false;}const {KokoroTTS}=await import('kokoro-js');let failure;for(const dtype of ['q8','q4']){try{setStatus('Downloading local voice model ('+dtype+')…');voiceModelRef.current=await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX',{dtype,device:'wasm'});break;}catch(e){failure=e;}}if(!voiceModelRef.current)throw failure;}
      const parts=[],timed=[];let total=0;
      for(const [i,scene] of scenes.entries()){
        setStatus('Generating narration '+(i+1)+' / '+scenes.length);
@@ -592,7 +592,7 @@ function App(){
    let cleanup=()=>{};
    try{
    const generated=voice&&!audioUrl?await generateAINarration():null;
-   if(voice&&!audioUrl&&!generated){setStatus('Narration unavailable. Upload an audio file or turn off Voice preview to export.');return;}
+   if(voice&&!audioUrl&&!generated){return;}
    const exportScenes=generated?.scenes||scenes,exportAudio=generated?.url||audioUrl;
    const sourceCanvas=canvasRef.current;
    if(!sourceCanvas||!sourceCanvas.captureStream||!window.MediaRecorder){setStatus('Video export is not supported in this browser');return;}
