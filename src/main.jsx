@@ -579,7 +579,12 @@ function App(){
    return ()=>{cancelAnimationFrame(frame);observer.disconnect();controls.dispose();renderer.dispose();scene.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose();}});if(renderer.domElement.parentNode===host)host.removeChild(renderer.domElement);canvasRef.current=null;};
  },[format,leadColor,friendColor,cameraStyle,environment]);
  const play=()=>{if(!scenes.length)return;if(playing){stop();return;}setPlaying(true);setStatus('Preview playing');let idx=active;const advance=()=>{if(idx>=scenes.length){stop();setStatus('Preview complete');return;}sceneStartTimeRef.current=Date.now();setActive(idx);if(voice)speak(scenes[idx].text);const d=scenes[idx].duration*1000;idx++;timerRef.current=setTimeout(advance,d);};advance();};
+ const [exportResolution,setExportResolution]=useState(1080),[exportFps,setExportFps]=useState(30),[exportFormat,setExportFormat]=useState('auto'),[exporting,setExporting]=useState(false),[exportProgress,setExportProgress]=useState(0);
+ const exportLock=useRef(false),cancelExportRef=useRef(false);
  const exportVideo=async()=>{
+   if(exportLock.current)return;exportLock.current=true;cancelExportRef.current=false;setExporting(true);setExportProgress(0);
+   let cleanup=()=>{};
+   try{
    const generated=voice&&!audioUrl?await generateAINarration():null;
    if(voice&&!audioUrl&&!generated)return;
    const exportScenes=generated?.scenes||scenes,exportAudio=generated?.url||audioUrl;
@@ -588,7 +593,7 @@ function App(){
    if(!scenes.length){setStatus('Generate at least one scene before exporting');return;}
    stop();setStatus('Preparing video export…');setActive(0);
    const outputCanvas=document.createElement('canvas');
-   outputCanvas.width=sourceCanvas.width;outputCanvas.height=sourceCanvas.height;
+   const short=exportResolution;outputCanvas.width=format==='16:9'?Math.round(short*16/9/2)*2:short;outputCanvas.height=format==='9:16'?Math.round(short*16/9/2)*2:short;
    const ctx=outputCanvas.getContext('2d');
    if(!ctx){setStatus('Could not prepare the export canvas');return;}
    let drawFrame=0;
@@ -622,8 +627,9 @@ function App(){
      drawFrame=requestAnimationFrame(drawComposite);
    };
    drawComposite();
-   const stream=outputCanvas.captureStream(30);
+   const stream=outputCanvas.captureStream(exportFps);
    let audioElement=null,audioContext=null,audioIncluded=false;
+   cleanup=()=>{cancelAnimationFrame(drawFrame);audioElement?.pause();audioContext?.close().catch(()=>{});stream.getTracks().forEach(t=>t.stop());setPlaying(false);exportLock.current=false;setExporting(false);};
    if(exportAudio){
      try{
        audioElement=new Audio(exportAudio);audioElement.preload='auto';
@@ -636,18 +642,18 @@ function App(){
      }catch(error){
        audioElement?.pause();audioElement=null;
        if(audioContext){try{await audioContext.close();}catch{}audioContext=null;}
-       setStatus('Video will export without the uploaded audio on this browser');
+       throw new Error('Audio could not be connected. Export stopped to avoid a silent video.');
      }
    }
    const mimeTypes=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
-   const supportedMime=mimeTypes.find(type=>MediaRecorder.isTypeSupported(type));
-   const recorder=supportedMime?new MediaRecorder(stream,{mimeType:supportedMime}):new MediaRecorder(stream);
+   const supportedMime=mimeTypes.find(type=>(exportFormat==='auto'||type.includes(exportFormat))&&MediaRecorder.isTypeSupported(type));if(!supportedMime)throw new Error('Selected video format is not supported by this browser. Choose Auto or WebM.');
+   const recorder=supportedMime?new MediaRecorder(stream,{mimeType:supportedMime,videoBitsPerSecond:Math.round(outputCanvas.width*outputCanvas.height*exportFps*.14),audioBitsPerSecond:128000}):new MediaRecorder(stream);
    const outputType=recorder.mimeType||supportedMime||'video/webm';
    chunksRef.current=[];recorderRef.current=recorder;
    recorder.ondataavailable=e=>{if(e.data.size)chunksRef.current.push(e.data);};
    recorder.onstop=async()=>{setPlaying(false);
      cancelAnimationFrame(drawFrame);
-     const blob=new Blob(chunksRef.current,{type:outputType});
+     if(cancelExportRef.current){cleanup();setStatus('Export cancelled');return;}const blob=new Blob(chunksRef.current,{type:outputType});
      const url=URL.createObjectURL(blob);const a=document.createElement('a');
      const extension=outputType.includes('mp4')?'mp4':'webm';
      a.href=url;a.download='frameforge-video.'+extension;a.click();
@@ -655,18 +661,29 @@ function App(){
      audioElement?.pause();
      if(audioContext){try{await audioContext.close();}catch{}}
      stream.getTracks().forEach(track=>track.stop());
-     setStatus('Export complete: subtitles included'+(audioIncluded?' · audio track included':' · no uploaded audio')+' · '+extension.toUpperCase());
+     cleanup();setExportProgress(100);setStatus('Export complete: '+outputCanvas.width+'×'+outputCanvas.height+' · '+extension.toUpperCase()+(audioIncluded?' · audio included':''));
    };
-   recorder.onerror=()=>{cancelAnimationFrame(drawFrame);audioElement?.pause();stream.getTracks().forEach(track=>track.stop());setStatus('Export failed. Try a shorter video or another browser.');};
-   recorder.start(1000);setPlaying(true);if(audioElement)await audioElement.play();
-   let index=0;
+   recorder.onerror=()=>{cleanup();setStatus('Export failed. Try a shorter video or another browser.');};
+   if(cancelExportRef.current){cleanup();return;}
+   recorder.start(1000);setPlaying(true);
+   const started=performance.now();if(audioElement)await audioElement.play();
+   const ends=[];let duration=0;for(const scene of exportScenes){duration+=Number(scene.duration);ends.push(duration);}
+   let previous=-1;
    const advance=()=>{
-     if(index>=exportScenes.length){recorder.stop();return;}
-     sceneStartTimeRef.current=Date.now();setActive(index);index++;
-     timerRef.current=setTimeout(advance,exportScenes[index-1].duration*1000);
-   };
-   advance();
+     if(recorder.state==='inactive')return;
+     if(cancelExportRef.current){recorder.stop();return;}
+     const elapsed=audioElement&&!audioElement.ended?audioElement.currentTime:(performance.now()-started)/1000;
+     if(elapsed>=duration){recorder.stop();return;}
+     const index=ends.findIndex(end=>elapsed<end);
+     if(index!==previous){previous=index;activeRef.current=index;setActive(index);}
+     sceneStartTimeRef.current=Date.now()-(elapsed-(ends[index-1]||0))*1000;
+     setExportProgress(Math.min(99,Math.floor(elapsed/duration*100)));
+     timerRef.current=setTimeout(advance,Math.max(15,1000/exportFps));
+   };advance();
+   }catch(error){if(recorderRef.current?.state==='recording'){cancelExportRef.current=true;recorderRef.current.stop();}cleanup();setStatus(error?.message||'Export failed');}
+   finally{if(recorderRef.current?.state!=='recording'){exportLock.current=false;setExporting(false);}}
  };
+
  const voices=typeof speechSynthesis!=='undefined'?speechSynthesis.getVoices():[];
  return <div className="app">
   <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">BETA</span></div><div className="top-actions"><span className="saved"><span className="dot"/> All changes saved locally</span><button className="icon-btn" title="Settings"><Settings2 size={18}/></button><button className="avatar">F</button></div></header>
@@ -690,7 +707,7 @@ function App(){
  <label style={{display:'grid',gap:4}}><b>CAPTION</b><textarea aria-label="Scene caption" value={current?.captionOverride??current?.text??''} onChange={e=>{const value=e.target.value;setScenes(old=>old.map((v,i)=>i===active?{...v,captionOverride:value}:v));}}/></label>
  <label style={{display:'grid',gap:4}}><b>DURATION (seconds)</b><input type="number" min=".5" max="120" step=".1" value={current?.duration||3} onChange={e=>{const value=Number(e.target.value);if(value>=.5&&value<=120){setScenes(old=>old.map((v,i)=>i===active?{...v,duration:value}:v));if(audioUrl){setAudioUrl('');setAudioTrack(null);voiceEnvelopeRef.current=null;}}}}/></label>
  <div><b>AUDIO</b><span>{audioTrack?.name||'Generated on export'}</span></div>
- </div><div className="timeline-help">Select a clip to edit it · reorder scenes with ↑ ↓ · adjust each clip’s duration and action</div></div><div className="render-settings"><div className="setting-row"><div className="setting-icon"><Mic2 size={16}/></div><div className="setting-copy"><b>Voice preview</b><small>Browser speech only; upload a voiceover below to include it in exports</small></div><label className="switch"><input type="checkbox" checked={voice} onChange={e=>setVoice(e.target.checked)}/><span/></label></div><div className="setting-row"><div className="setting-icon"><Captions size={16}/></div><div className="setting-copy"><b>Subtitles</b><small>On-screen script captions</small></div><label className="switch"><input type="checkbox" checked={captions} onChange={e=>setCaptions(e.target.checked)}/><span/></label></div><div className="voice-select"><label>VOICE</label><select value={voiceName} onChange={e=>setVoiceName(e.target.value)}><option>Default voice</option>{voices.map(v=><option key={v.name}>{v.name}</option>)}</select><label>SPEED</label><select value={rate} onChange={e=>setRate(Number(e.target.value))}><option value="0.8">0.8×</option><option value="1">1×</option><option value="1.15">1.15×</option><option value="1.3">1.3×</option></select></div><div className="studio-controls"><div className="outfit-row"><label>LEAD OUTFIT</label><select value={leadColor} onChange={e=>setLeadColor(e.target.value)}><option value="#2878d0">Blue</option><option value="#6d55c7">Purple</option><option value="#29976d">Green</option><option value="#d07835">Orange</option><option value="#333b4c">Black</option></select><label>FRIEND</label><select value={friendColor} onChange={e=>setFriendColor(e.target.value)}><option value="#bd4e56">Red</option><option value="#2878d0">Blue</option><option value="#6d55c7">Purple</option><option value="#29976d">Green</option><option value="#333b4c">Black</option></select></div><div className="audio-row"><label>VOICEOVER / MUSIC TRACK</label><button className="btn secondary" type="button" disabled={generatingVoice||!scenes.length} onClick={generateAINarration}><Mic2 size={15}/>{generatingVoice?'Generating AI voice…':'Generate AI narration'}</button><input type="file" accept="audio/*" onChange={e=>{const file=e.target.files?.[0];if(file){if(audioUrl)URL.revokeObjectURL(audioUrl);setAudioTrack(file);setAudioUrl(URL.createObjectURL(file));setStatus('Audio track ready for export')}}}/>{audioTrack&&<div className="audio-file"><span>{audioTrack.name}</span><button className="text-btn" onClick={()=>{if(audioUrl)URL.revokeObjectURL(audioUrl);setAudioTrack(null);setAudioUrl('');setStatus('Uploaded audio removed')}}>Remove</button></div>}<small>Uploaded audio is mixed into exports when supported. Audio files are session-only.</small></div></div></div><button className="btn export" onClick={exportVideo}><Download size={17}/> Export video <span>MP4 / WEBM</span></button><div className="status"><span className="dot"/> {status}</div></div></div>
+ </div><div className="timeline-help">Select a clip to edit it · reorder scenes with ↑ ↓ · adjust each clip’s duration and action</div></div><div className="render-settings"><div className="setting-row"><div className="setting-icon"><Mic2 size={16}/></div><div className="setting-copy"><b>Voice preview</b><small>Browser speech only; upload a voiceover below to include it in exports</small></div><label className="switch"><input type="checkbox" checked={voice} onChange={e=>setVoice(e.target.checked)}/><span/></label></div><div className="setting-row"><div className="setting-icon"><Captions size={16}/></div><div className="setting-copy"><b>Subtitles</b><small>On-screen script captions</small></div><label className="switch"><input type="checkbox" checked={captions} onChange={e=>setCaptions(e.target.checked)}/><span/></label></div><div className="voice-select"><label>VOICE</label><select value={voiceName} onChange={e=>setVoiceName(e.target.value)}><option>Default voice</option>{voices.map(v=><option key={v.name}>{v.name}</option>)}</select><label>SPEED</label><select value={rate} onChange={e=>setRate(Number(e.target.value))}><option value="0.8">0.8×</option><option value="1">1×</option><option value="1.15">1.15×</option><option value="1.3">1.3×</option></select></div><div className="studio-controls"><div className="outfit-row"><label>LEAD OUTFIT</label><select value={leadColor} onChange={e=>setLeadColor(e.target.value)}><option value="#2878d0">Blue</option><option value="#6d55c7">Purple</option><option value="#29976d">Green</option><option value="#d07835">Orange</option><option value="#333b4c">Black</option></select><label>FRIEND</label><select value={friendColor} onChange={e=>setFriendColor(e.target.value)}><option value="#bd4e56">Red</option><option value="#2878d0">Blue</option><option value="#6d55c7">Purple</option><option value="#29976d">Green</option><option value="#333b4c">Black</option></select></div><div className="audio-row"><label>VOICEOVER / MUSIC TRACK</label><button className="btn secondary" type="button" disabled={generatingVoice||!scenes.length} onClick={generateAINarration}><Mic2 size={15}/>{generatingVoice?'Generating AI voice…':'Generate AI narration'}</button><input type="file" accept="audio/*" onChange={e=>{const file=e.target.files?.[0];if(file){if(audioUrl)URL.revokeObjectURL(audioUrl);setAudioTrack(file);setAudioUrl(URL.createObjectURL(file));setStatus('Audio track ready for export')}}}/>{audioTrack&&<div className="audio-file"><span>{audioTrack.name}</span><button className="text-btn" onClick={()=>{if(audioUrl)URL.revokeObjectURL(audioUrl);setAudioTrack(null);setAudioUrl('');setStatus('Uploaded audio removed')}}>Remove</button></div>}<small>Uploaded audio is mixed into exports when supported. Audio files are session-only.</small></div></div></div><div style={{display:"flex",gap:8,flexWrap:"wrap",margin:"12px 0"}}><label>Resolution <select disabled={exporting} value={exportResolution} onChange={e=>setExportResolution(Number(e.target.value))}><option value={480}>480p</option><option value={720}>720p</option><option value={1080}>1080p</option></select></label><label>FPS <select disabled={exporting} value={exportFps} onChange={e=>setExportFps(Number(e.target.value))}><option>24</option><option>30</option><option>60</option></select></label><label>Format <select disabled={exporting} value={exportFormat} onChange={e=>setExportFormat(e.target.value)}><option value="auto">Auto</option><option value="mp4">MP4</option><option value="webm">WebM</option></select></label></div>{exporting&&<div><progress max="100" value={exportProgress}/><span> {exportProgress}% </span><button onClick={()=>{cancelExportRef.current=true;}}>Cancel</button></div>}<button className="btn export" disabled={exporting} onClick={exportVideo}><Download size={17}/> Export video <span>MP4 / WEBM</span></button><div className="status"><span className="dot"/> {status}</div></div></div>
     </div>
     <div className="notice"><Sparkles size={16}/><div><b>Free-first workflow</b><p>Camera shots now vary by scene. Exported subtitles are burned into the video, and an uploaded voiceover or music track can be mixed in when your browser supports audio capture. MP4 is used only when supported; otherwise FrameForge exports WebM. Browser speech playback remains preview-only.</p></div></div>
    </section>
