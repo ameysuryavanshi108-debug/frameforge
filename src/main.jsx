@@ -370,14 +370,6 @@ function App(){
      scene.background.set(sky);scene.fog.color.set(sky);ambient.intensity=light==='night'?.85:light==='sunset'?1.65:2.1;sun.intensity=light==='night'?.72:light==='sunset'?2:2.6;sun.color.set(light==='night'?'#9fb9e8':light==='sunset'?'#ffa66e':'#fff0d5');
      extraCharacters.forEach((c,i)=>{c.group.visible=i<(plan.extras||0);c.group.position.set(characters[1].group.position.x+2+i*1.8,0,characters[1].group.position.z+2);c.group.rotation.y=-.4;});
      ball.visible=plan.location==='sports';ball.material.color.set(plan.ballType==='basketball'?'#df8733':'#eeeeee');ballMarks.visible=plan.ballType!=='basketball';
-     const pairMidX=(characters[0].group.position.x+characters[1].group.position.x)*.5;
-     const pairMidZ=(characters[0].group.position.z+characters[1].group.position.z)*.5;
-     const shot=cameraShots[({establish:0,pair:2,dialogue:3,reaction:5,movement:1})[plan.shot]??2];
-     const framing=cameraStyle==='wide'?1.42:cameraStyle==='close'?0.68:1;
-     desiredTarget.set(pairMidX+shot.t.x,shot.t.y,pairMidZ+shot.t.z-7);
-     desiredPos.set(pairMidX+shot.p.x*framing,Math.max(4,shot.p.y*framing),pairMidZ+(shot.p.z-7)*framing);
-     camera.position.lerp(desiredPos,playingRef.current?.055:.09);
-     controls.target.lerp(desiredTarget,playingRef.current?.075:.12);
      const actionTimeline=sceneActionsRef.current[idx]||[{action:'idle',start:0,end:4}];
      const sceneElapsed=playingRef.current?Math.max(0,(Date.now()-sceneStartTimeRef.current)/1000):0;
      const currentEvent=actionTimeline.find(event=>sceneElapsed>=event.start&&sceneElapsed<event.end)||actionTimeline[actionTimeline.length-1];
@@ -545,6 +537,39 @@ function App(){
        c.headGroup.rotation.x=Math.sin(elapsed*.62+i*1.2)*.02;
        c.headGroup.rotation.z=Math.sin(elapsed*.4+i)*.012;
      });
+     // Director: frame the active performer, interaction or full cast after posing.
+     const visibleCast=cast.filter(c=>c.group.visible);
+     const center=new THREE.Vector3();visibleCast.forEach(c=>center.add(c.group.position));center.divideScalar(Math.max(1,visibleCast.length));
+     const subject=performer.group.position;
+     const radius=Math.max(2,...visibleCast.map(c=>c.group.position.distanceTo(center)));
+     const framing=cameraStyle==='wide'?1.45:cameraStyle==='close'?.8:1;
+     const indoor=['interior','classroom'].includes(plan.location);
+     const eventProgress=THREE.MathUtils.clamp(progress,0,1);
+     const sportsAction=['kick','pass','dribble','shoot','bounce'].includes(action);
+     const reaction=['surprised','scared','sad','angry'].includes(expression);
+     let target=center.clone().add(new THREE.Vector3(0,1.6,0));
+     let offset=new THREE.Vector3(radius+4,4.5,radius+7);
+     if(playingRef.current&&action==='talk'){
+       target.copy(subject).add(new THREE.Vector3(0,2.15,0));
+       offset.set(actor==='other'?-2.5:2.5,1.1,5.4);
+     }else if(playingRef.current&&sportsAction){
+       target.copy(subject).lerp(ball.position,.45);target.y=1.3;
+       offset.set(8,5.5,10);
+     }else if(playingRef.current&&action==='eat'){
+       target.copy(subject).add(new THREE.Vector3(0,1.9,0));offset.set(2.8,1.6,5.5);
+     }else if(playingRef.current&&reaction){
+       target.copy(subject).add(new THREE.Vector3(0,2.2,0));offset.set(1.1,1,4.5-eventProgress*.65);
+     }else if(playingRef.current&&moving){
+       target.copy(subject).add(new THREE.Vector3(0,1.5,0));offset.set(6,3,8);
+     }else if(plan.shot==='establish'){
+       offset.set(radius+8,8,radius+11);
+     }
+     if(indoor){offset.x=THREE.MathUtils.clamp(offset.x,-3,3);offset.y=Math.min(offset.y,2.6);offset.z=Math.min(offset.z,6);}
+     offset.multiplyScalar(framing);
+     desiredTarget.copy(target);desiredPos.copy(target).add(offset);
+     const cutKey=idx+':'+currentEvent.start+':'+action+':'+actor;
+     if(camera.userData.directorCut!==cutKey){camera.userData.directorCut=cutKey;if(playingRef.current){camera.position.copy(desiredPos);controls.target.copy(desiredTarget);}}
+     camera.position.lerp(desiredPos,.09);controls.target.lerp(desiredTarget,.12);
      controls.update();
      renderer.render(scene,camera);
    };
