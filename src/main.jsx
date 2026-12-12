@@ -119,12 +119,15 @@ function App(){
    if(generatingVoice||!scenes.length)return null;
    setGeneratingVoice(true);setStatus('Loading local voice model…');
    try{
-     if(!voiceModelRef.current){const {env}=await import('@huggingface/transformers');env.allowLocalModels=false;env.useBrowserCache=true;if(env.backends?.onnx?.wasm){env.backends.onnx.wasm.wasmPaths=new URL('/onnx/',window.location.origin).href;env.backends.onnx.wasm.numThreads=1;env.backends.onnx.wasm.proxy=false;}const {KokoroTTS}=await import('kokoro-js');let failure;for(const dtype of ['q8','q4']){try{setStatus('Downloading local voice model ('+dtype+')…');voiceModelRef.current=await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX',{dtype,device:'wasm'});break;}catch(e){failure=e;}}if(!voiceModelRef.current)throw failure;}
+     let offline=false;
+     try{if(!voiceModelRef.current){const {env}=await import('@huggingface/transformers');env.allowLocalModels=false;env.useBrowserCache=true;if(env.backends?.onnx?.wasm){env.backends.onnx.wasm.wasmPaths=new URL('/onnx/',window.location.origin).href;env.backends.onnx.wasm.numThreads=1;env.backends.onnx.wasm.proxy=false;}const {KokoroTTS}=await import('kokoro-js');let failure;for(const dtype of ['q8','q4']){try{setStatus('Downloading local voice model ('+dtype+')…');voiceModelRef.current=await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX',{dtype,device:'wasm'});break;}catch(e){failure=e;}}if(!voiceModelRef.current)throw failure;}}catch(e){offline=true;setStatus('AI model unavailable; using bundled offline narration.');}
      const parts=[],timed=[];let total=0;
      for(const [i,scene] of scenes.entries()){
        setStatus('Generating narration '+(i+1)+' / '+scenes.length);
-       const audio=await voiceModelRef.current.generate(scene.text,{voice:'af_heart'});
-       const samples=audio.audio;const rate=audio.sampling_rate||24000;
+       let samples;
+       if(!offline){try{const audio=await voiceModelRef.current.generate(scene.text,{voice:'af_heart'});samples=audio.audio;if(!samples?.length)throw new Error('Empty narration');}catch(e){offline=true;}}
+       if(offline){const {default:Sam}=await import('sam-js');const sam=new Sam();const raw=sam.buf32(scene.text);if(!raw?.length)throw new Error('Offline narration could not synthesize this text');samples=new Float32Array(Math.ceil(raw.length*24000/22050));for(let j=0;j<samples.length;j++){const pos=j*22050/24000;const k=Math.floor(pos);samples[j]=(raw[k]||0)*(1-(pos-k))+(raw[k+1]||0)*(pos-k);}}
+       const rate=24000;
        parts.push(samples);total+=samples.length;timed.push({...scene,duration:samples.length/rate});
      }
      const rate=24000,buffer=new ArrayBuffer(44+total*2),view=new DataView(buffer);
@@ -133,7 +136,7 @@ function App(){
      let n=0;const envelope=[];for(const part of parts)for(const sample of part){view.setInt16(44+n*2,Math.max(-1,Math.min(1,sample))*32767,true);const k=Math.floor(n/480);envelope[k]=(envelope[k]||0)+sample*sample/480;n++;}
      voiceEnvelopeRef.current=envelope.map(v=>Math.sqrt(v));
      const url=URL.createObjectURL(new Blob([buffer],{type:'audio/wav'}));if(audioUrl)URL.revokeObjectURL(audioUrl);
-     setAudioUrl(url);setAudioTrack({name:'Local AI narration.wav'});setScenes(timed);setStatus('Local narration ready');return {url,scenes:timed};
+     setAudioUrl(url);setAudioTrack({name:'Local AI narration.wav'});setScenes(timed);setStatus(offline?'Offline narration ready (synthetic fallback voice)':'Local narration ready');return {url,scenes:timed};
    }catch(error){voiceModelRef.current=null;setStatus('Narration download or generation failed. Retry on Wi-Fi, upload audio, or disable voice to export silently. '+(error?.message||error));return null;}finally{setGeneratingVoice(false);}
  };
  useEffect(()=>{
