@@ -127,7 +127,7 @@ function App(){
        setStatus('Generating narration '+(i+1)+' / '+scenes.length);
        let samples;
        if(!offline){try{const audio=await voiceModelRef.current.generate(scene.text,{voice:'af_heart'});samples=audio.audio;if(!samples?.length)throw new Error('Empty narration');}catch(e){console.warn('Kokoro synthesis failed',e);offline=true;}}
-       if(offline){const sam=new Sam();const raw=sam.buf32(scene.text);if(!raw?.length)throw new Error('Offline narration could not synthesize this text');samples=new Float32Array(Math.ceil(raw.length*24000/22050));for(let j=0;j<samples.length;j++){const pos=j*22050/24000;const k=Math.floor(pos);samples[j]=(raw[k]||0)*(1-(pos-k))+(raw[k+1]||0)*(pos-k);}}
+       if(offline){const sam=new Sam();const clean=String(scene.text||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[^a-zA-Z0-9 .,!?'-]/g,' ').replace(/\s+/g,' ').trim();const raw=sam.buf32(clean.toUpperCase(),false);if(!raw?.length)throw new Error('Offline speech returned no samples for scene '+(i+1));samples=new Float32Array(Math.ceil(raw.length*24000/22050));for(let j=0;j<samples.length;j++){const pos=j*22050/24000;const k=Math.floor(pos);samples[j]=(raw[k]||0)*(1-(pos-k))+(raw[k+1]||0)*(pos-k);}}
        const rate=24000;
        parts.push(samples);total+=samples.length;timed.push({...scene,duration:samples.length/rate});
      }
