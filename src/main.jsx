@@ -97,6 +97,7 @@ function App(){
  const sceneDurationsRef=useRef([]);
  sceneDurationsRef.current=scenes.map(item=>item.duration);
  const sceneStartTimeRef=useRef(Date.now());
+ const masterTimeRef=useRef(null);const exportTimerRef=useRef(null);
  const sceneExpressionsRef=useRef([]);
  sceneExpressionsRef.current=scenes.map(item=>item.expression&&item.expression!=='auto'?item.expression:classifyExpression(item.text));
  const sceneBlankFaceRef=useRef([]);
@@ -106,7 +107,7 @@ function App(){
    if(['completely blank','blank face','no face','faceless','without a face'].some(phrase=>t.includes(phrase)))blankFaceEstablished=true;
    return blankFaceEstablished;
  });
- useEffect(()=>{activeRef.current=active;sceneStartTimeRef.current=Date.now();},[active]);
+ useEffect(()=>{if(!playingRef.current){activeRef.current=active;sceneStartTimeRef.current=Date.now();}},[active]);
  useEffect(()=>{playingRef.current=playing;},[playing]);
  useEffect(()=>{try{localStorage.setItem('frameforge-project-v1',JSON.stringify({script,scenes,active,voice,captions,format,voiceName,rate,leadColor,friendColor,cameraStyle,environment}));}catch{}},[script,scenes,active,voice,captions,format,voiceName,rate,leadColor,friendColor,cameraStyle,environment]);
  const total=scenes.reduce((a,s)=>a+s.duration,0);
@@ -114,7 +115,7 @@ function App(){
  const rebuild=()=>{if(audioUrl)URL.revokeObjectURL(audioUrl);setAudioUrl('');setAudioTrack(null);voiceEnvelopeRef.current=null;const next=splitScript(script);setScenes(next);setActive(0);setPlaying(false);setStatus(`${next.length} scenes created`);};
  const editScene=(id,patch)=>setScenes(old=>old.map(s=>s.id===id?{...s,...patch}:s));
  const speak=(text)=>{if(!('speechSynthesis'in window)){setStatus('Speech synthesis is not supported in this browser');return;}window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);const voices=window.speechSynthesis.getVoices();if(voiceName!=='Default voice'){const v=voices.find(x=>x.name===voiceName);if(v)u.voice=v;}u.rate=rate;window.speechSynthesis.speak(u);};
- const stop=()=>{voiceAudioRef.current?.pause();playingRef.current=false;setPlaying(false);clearTimeout(timerRef.current);window.speechSynthesis?.cancel();};
+ const stop=()=>{masterTimeRef.current=null;voiceAudioRef.current?.pause();playingRef.current=false;setPlaying(false);clearTimeout(timerRef.current);window.speechSynthesis?.cancel();};
  const voiceModelRef=useRef(null),voiceAudioRef=useRef(null),voiceAnalyserRef=useRef(null),voiceContextRef=useRef(null),voiceEnvelopeRef=useRef(null);
  const generateAINarration=async()=>{
    if(generatingVoice||!scenes.length)return null;
@@ -378,7 +379,7 @@ function App(){
      extraCharacters.forEach((c,i)=>{c.group.visible=i<(plan.extras||0)||timelineScenesRef.current[idx]?.actorOverride==='extra'+i;});
      ball.visible=plan.location==='sports';ball.material.color.set(plan.ballType==='basketball'?'#df8733':'#eeeeee');ballMarks.visible=plan.ballType!=='basketball';
      const actionTimeline=sceneActionsRef.current[idx]?.length?sceneActionsRef.current[idx]:[{action:'idle',start:0,end:4,actor:'lead'}];
-     const sceneElapsed=playingRef.current?Math.max(0,(Date.now()-sceneStartTimeRef.current)/1000):0;
+     const sceneElapsed=playingRef.current?(masterTimeRef.current??Math.max(0,(Date.now()-sceneStartTimeRef.current)/1000)):0;
      const currentEvent=actionTimeline.find(event=>sceneElapsed>=event.start&&sceneElapsed<event.end)||actionTimeline[actionTimeline.length-1];
      const action=playingRef.current?currentEvent.action:'idle';
      const actor=currentEvent.actor||'lead';
@@ -588,7 +589,7 @@ function App(){
    animate();
    return ()=>{cancelAnimationFrame(frame);observer.disconnect();controls.dispose();physics.free();renderer.dispose();scene.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose();}});if(renderer.domElement.parentNode===host)host.removeChild(renderer.domElement);canvasRef.current=null;};
  },[format,leadColor,friendColor,cameraStyle,environment]);
- const play=()=>{if(!scenes.length)return;if(playing){stop();return;}setPlaying(true);setStatus('Preview playing');let idx=active;const advance=()=>{if(idx>=scenes.length){stop();setStatus('Preview complete');return;}sceneStartTimeRef.current=Date.now();setActive(idx);if(voice)speak(scenes[idx].text);const d=scenes[idx].duration*1000;idx++;timerRef.current=setTimeout(advance,d);};advance();};
+ const play=async()=>{if(exportLock.current||!scenes.length)return;if(playing){stop();return;}stop();const snapshot=scenes;const ends=[];let duration=0;for(const item of snapshot){duration+=Number(item.duration);ends.push(duration);}const audio=voice&&audioUrl?new Audio(audioUrl):null;voiceAudioRef.current=audio;let previous=-1;const start=performance.now();playingRef.current=true;setPlaying(true);setStatus('Preview playing');try{if(audio)await audio.play();}catch(e){stop();setStatus('Audio playback failed: '+e.message);return;}const tick=()=>{if(!playingRef.current)return;const t=audio?audio.currentTime:(performance.now()-start)/1000;if(t>=duration||audio?.ended){stop();setStatus('Preview complete');return;}const index=ends.findIndex(end=>t<end);if(index<0){stop();return;}masterTimeRef.current=t-(ends[index-1]||0);if(index!==previous){previous=index;activeRef.current=index;setActive(index);if(voice&&!audio)speak(snapshot[index].text);}timerRef.current=setTimeout(tick,16);};tick();};
  const [exportResolution,setExportResolution]=useState(1080),[exportFps,setExportFps]=useState(30),[exportFormat,setExportFormat]=useState('auto'),[exporting,setExporting]=useState(false),[exportProgress,setExportProgress]=useState(0);
  const exportLock=useRef(false),cancelExportRef=useRef(false);
  const exportVideo=async()=>{
@@ -601,7 +602,7 @@ function App(){
    const sourceCanvas=canvasRef.current;
    if(!sourceCanvas||!sourceCanvas.captureStream||!window.MediaRecorder){setStatus('Video export is not supported in this browser');return;}
    if(!scenes.length){setStatus('Generate at least one scene before exporting');return;}
-   stop();setStatus('Preparing video export…');setActive(0);
+   stop();setStatus('Preparing video export…');activeRef.current=0;setActive(0);masterTimeRef.current=0;
    const outputCanvas=document.createElement('canvas');
    const short=exportResolution;outputCanvas.width=format==='16:9'?Math.round(short*16/9/2)*2:short;outputCanvas.height=format==='9:16'?Math.round(short*16/9/2)*2:short;
    const ctx=outputCanvas.getContext('2d');
@@ -610,9 +611,6 @@ function App(){
    const drawComposite=()=>{
      ctx.clearRect(0,0,outputCanvas.width,outputCanvas.height);
      ctx.drawImage(sourceCanvas,0,0,outputCanvas.width,outputCanvas.height);
-     const sceneElapsed=Math.max(0,(Date.now()-sceneStartTimeRef.current)/1000);
-     const fadeAlpha=Math.max(0,1-Math.min(1,sceneElapsed/.28));
-     if(fadeAlpha>0){ctx.fillStyle='rgba(0,0,0,'+(fadeAlpha*.92)+')';ctx.fillRect(0,0,outputCanvas.width,outputCanvas.height);}
      const caption=exportScenes[activeRef.current]?.captionOverride??exportScenes[activeRef.current]?.text??'';
      if(captions&&caption){
        const fontSize=Math.max(15,Math.round(outputCanvas.width*.038));
@@ -639,7 +637,7 @@ function App(){
    drawComposite();
    const stream=outputCanvas.captureStream(exportFps);
    let audioElement=null,audioContext=null,audioIncluded=false;
-   cleanup=()=>{cancelAnimationFrame(drawFrame);audioElement?.pause();audioContext?.close().catch(()=>{});stream.getTracks().forEach(t=>t.stop());setPlaying(false);exportLock.current=false;setExporting(false);};
+   cleanup=()=>{clearTimeout(exportTimerRef.current);masterTimeRef.current=null;playingRef.current=false;cancelAnimationFrame(drawFrame);audioElement?.pause();audioContext?.close().catch(()=>{});stream.getTracks().forEach(t=>t.stop());setPlaying(false);exportLock.current=false;setExporting(false);};
    if(exportAudio){
      try{
        audioElement=new Audio(exportAudio);audioElement.preload='auto';
@@ -648,7 +646,7 @@ function App(){
        const destination=audioContext.createMediaStreamDestination();
        source.connect(destination);source.connect(audioContext.destination);
        destination.stream.getAudioTracks().forEach(track=>stream.addTrack(track));
-       await audioContext.resume();voiceAudioRef.current=audioElement;audioIncluded=true;
+       await audioContext.resume();await new Promise((resolve,reject)=>{if(audioElement.readyState>=3){resolve();return;}const timeout=setTimeout(()=>reject(new Error('Audio preload timed out')),15000);audioElement.addEventListener('canplay',()=>{clearTimeout(timeout);resolve();},{once:true});audioElement.addEventListener('error',()=>{clearTimeout(timeout);reject(new Error('Audio preload failed'));},{once:true});audioElement.load();});voiceAudioRef.current=audioElement;audioIncluded=true;
      }catch(error){
        audioElement?.pause();audioElement=null;
        if(audioContext){try{await audioContext.close();}catch{}audioContext=null;}
@@ -675,8 +673,8 @@ function App(){
    };
    recorder.onerror=()=>{cleanup();setStatus('Export failed. Try a shorter video or another browser.');};
    if(cancelExportRef.current){cleanup();return;}
-   recorder.start(1000);playingRef.current=true;setPlaying(true);
-   const started=performance.now();if(audioElement)await audioElement.play();
+   playingRef.current=true;setPlaying(true);await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+   recorder.start(1000);const started=performance.now();if(audioElement){audioElement.addEventListener('ended',()=>{if(recorder.state==='recording')recorder.stop();},{once:true});await audioElement.play();}
    const ends=[];let duration=0;for(const scene of exportScenes){duration+=Number(scene.duration);ends.push(duration);}
    if(!Number.isFinite(duration)||duration<=0)throw new Error('Invalid scene duration');
    const deadline=setTimeout(()=>{if(recorder.state==='recording')recorder.stop();},Math.ceil(duration*1000)+750);
@@ -686,13 +684,13 @@ function App(){
      if(recorder.state==='inactive')return;
      if(cancelExportRef.current){recorder.stop();return;}
      const wallElapsed=(performance.now()-started)/1000;
-     const elapsed=audioElement&&!audioElement.ended?Math.min(wallElapsed+.25,audioElement.currentTime):wallElapsed;
-     if(elapsed>=duration){recorder.stop();return;}
+     const elapsed=audioElement?audioElement.currentTime:wallElapsed;
+     if(elapsed>=duration||audioElement?.ended){recorder.stop();return;}
      const index=ends.findIndex(end=>elapsed<end);
      if(index!==previous){previous=index;activeRef.current=index;setActive(index);}
-     sceneStartTimeRef.current=Date.now()-(elapsed-(ends[index-1]||0))*1000;
+     masterTimeRef.current=elapsed-(ends[index-1]||0);
      setExportProgress(Math.min(99,Math.floor(elapsed/duration*100)));
-     timerRef.current=setTimeout(advance,Math.max(15,1000/exportFps));
+     exportTimerRef.current=setTimeout(advance,Math.max(10,1000/exportFps));
    };advance();
    }catch(error){if(recorderRef.current?.state==='recording'){cancelExportRef.current=true;recorderRef.current.stop();}cleanup();setStatus(error?.message||'Export failed');}
    finally{if(recorderRef.current?.state!=='recording'){exportLock.current=false;setExporting(false);}}
