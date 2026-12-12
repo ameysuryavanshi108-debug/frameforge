@@ -19,6 +19,19 @@ export default {
   async fetch(request, env) {
     const url = new URL(request.url);
 
+    if (url.pathname.startsWith("/api/models/")) {
+      if (request.method !== "GET" && request.method !== "HEAD") return json({error:"Method not allowed"},405);
+      const path=url.pathname.slice("/api/models/".length);
+      if (!/^onnx-community\/Kokoro-82M-v1\.0-ONNX\/resolve\/main\/(?:config\.json|tokenizer(?:_config)?\.json|onnx\/model(?:_quantized|_q4|_q8f16)?\.onnx|voices\/af_heart\.bin)$/.test(path)) return json({error:"Unknown model asset"},404);
+      try {
+        const upstream=await fetch("https://huggingface.co/"+path,{method:request.method,redirect:"follow"});
+        if(!upstream.ok)return json({error:"Model asset upstream HTTP "+upstream.status},upstream.status);
+        const headers=new Headers();
+        headers.set("content-type",upstream.headers.get("content-type")||"application/octet-stream");
+        headers.set("cache-control","public, max-age=86400");
+        return new Response(upstream.body,{status:upstream.status,headers});
+      } catch(error){return json({error:"Model upstream unavailable",detail:String(error.message)},502);}
+    }
     if (url.pathname === "/api/tts") {
       if (env.ENABLE_CLOUD_TTS !== "true") return json({ error: "Cloud narration disabled; use local narration." }, 503);
       if (request.method !== "POST") {
