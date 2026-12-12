@@ -1,3 +1,4 @@
+import Sam from 'sam-js';
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
@@ -120,13 +121,13 @@ function App(){
    setGeneratingVoice(true);setStatus('Loading local voice model…');
    try{
      let offline=false;
-     try{if(!voiceModelRef.current){const {env}=await import('@huggingface/transformers');env.allowLocalModels=false;env.useBrowserCache=true;if(env.backends?.onnx?.wasm){env.backends.onnx.wasm.wasmPaths=new URL('/onnx/',window.location.origin).href;env.backends.onnx.wasm.numThreads=1;env.backends.onnx.wasm.proxy=false;}const {KokoroTTS}=await import('kokoro-js');let failure;for(const dtype of ['q8','q4']){try{setStatus('Downloading local voice model ('+dtype+')…');voiceModelRef.current=await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX',{dtype,device:'wasm'});break;}catch(e){failure=e;}}if(!voiceModelRef.current)throw failure;}}catch(e){offline=true;setStatus('AI model unavailable; using bundled offline narration.');}
+     try{if(!voiceModelRef.current){const {env}=await import('@huggingface/transformers');env.remoteHost=window.location.origin+'/api/models/';env.remotePathTemplate='{model}/resolve/{revision}/';env.allowLocalModels=false;env.useBrowserCache=true;if(env.backends?.onnx?.wasm){env.backends.onnx.wasm.wasmPaths=new URL('/onnx/',window.location.origin).href;env.backends.onnx.wasm.numThreads=1;env.backends.onnx.wasm.proxy=false;}const {KokoroTTS}=await import('kokoro-js');let failure;for(const dtype of ['q8','q4']){try{setStatus('Downloading local voice model ('+dtype+')…');voiceModelRef.current=await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX',{dtype,device:'wasm'});break;}catch(e){failure=e;}}if(!voiceModelRef.current)throw failure;}}catch(e){console.warn('Kokoro model initialization failed',e);offline=true;setStatus('AI model unavailable; using bundled offline narration.');}
      const parts=[],timed=[];let total=0;
      for(const [i,scene] of scenes.entries()){
        setStatus('Generating narration '+(i+1)+' / '+scenes.length);
        let samples;
-       if(!offline){try{const audio=await voiceModelRef.current.generate(scene.text,{voice:'af_heart'});samples=audio.audio;if(!samples?.length)throw new Error('Empty narration');}catch(e){offline=true;}}
-       if(offline){const {default:Sam}=await import('sam-js');const sam=new Sam();const raw=sam.buf32(scene.text);if(!raw?.length)throw new Error('Offline narration could not synthesize this text');samples=new Float32Array(Math.ceil(raw.length*24000/22050));for(let j=0;j<samples.length;j++){const pos=j*22050/24000;const k=Math.floor(pos);samples[j]=(raw[k]||0)*(1-(pos-k))+(raw[k+1]||0)*(pos-k);}}
+       if(!offline){try{const audio=await voiceModelRef.current.generate(scene.text,{voice:'af_heart'});samples=audio.audio;if(!samples?.length)throw new Error('Empty narration');}catch(e){console.warn('Kokoro synthesis failed',e);offline=true;}}
+       if(offline){const sam=new Sam();const raw=sam.buf32(scene.text);if(!raw?.length)throw new Error('Offline narration could not synthesize this text');samples=new Float32Array(Math.ceil(raw.length*24000/22050));for(let j=0;j<samples.length;j++){const pos=j*22050/24000;const k=Math.floor(pos);samples[j]=(raw[k]||0)*(1-(pos-k))+(raw[k+1]||0)*(pos-k);}}
        const rate=24000;
        parts.push(samples);total+=samples.length;timed.push({...scene,duration:samples.length/rate});
      }
@@ -137,7 +138,7 @@ function App(){
      voiceEnvelopeRef.current=envelope.map(v=>Math.sqrt(v));
      const url=URL.createObjectURL(new Blob([buffer],{type:'audio/wav'}));if(audioUrl)URL.revokeObjectURL(audioUrl);
      setAudioUrl(url);setAudioTrack({name:'Local AI narration.wav'});setScenes(timed);setStatus(offline?'Offline narration ready (synthetic fallback voice)':'Local narration ready');return {url,scenes:timed};
-   }catch(error){voiceModelRef.current=null;setStatus('Narration download or generation failed. Retry on Wi-Fi, upload audio, or disable voice to export silently. '+(error?.message||error));return null;}finally{setGeneratingVoice(false);}
+   }catch(error){console.error('FrameForge narration failure',error);voiceModelRef.current=null;setStatus('Narration v3 failed: '+(error?.message||error));return null;}finally{setGeneratingVoice(false);}
  };
  useEffect(()=>{
    const host=viewportRef.current;
