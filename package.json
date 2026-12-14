@@ -18,7 +18,9 @@
     "@dimforge/rapier3d-compat": "^0.19.0",
     "kokoro-js": "^1.2.1",
     "@huggingface/transformers": "^3.7.0",
-    "sam-js": "^0.3.1"
+    "sam-js": "^0.3.1",
+    "@ffmpeg/ffmpeg": "^0.12.15",
+    "@ffmpeg/util": "^0.12.2"
   },
   "devDependencies": {}
 }
