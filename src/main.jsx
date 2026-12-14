@@ -1,4 +1,4 @@
-import Sam from 'sam-js';
+
 import React, {useEffect, useMemo, useRef, useState} from 'react';
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
@@ -121,14 +121,31 @@ function App(){
    if(generatingVoice||!scenes.length)return null;
    setGeneratingVoice(true);setStatus('Loading local voice model…');
    try{
-     let offline=false;
-     try{if(!voiceModelRef.current){const {env}=await import('@huggingface/transformers');env.remoteHost=window.location.origin+'/api/models/';env.remotePathTemplate='{model}/resolve/{revision}/';env.allowLocalModels=false;env.useBrowserCache=true;if(env.backends?.onnx?.wasm){env.backends.onnx.wasm.wasmPaths=new URL('/onnx/',window.location.origin).href;env.backends.onnx.wasm.numThreads=1;env.backends.onnx.wasm.proxy=false;}const {KokoroTTS}=await import('kokoro-js');let failure;for(const dtype of ['q8','q4']){try{setStatus('Downloading local voice model ('+dtype+')…');voiceModelRef.current=await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX',{dtype,device:'wasm'});break;}catch(e){failure=e;}}if(!voiceModelRef.current)throw failure;}}catch(e){console.warn('Kokoro model initialization failed',e);offline=true;setStatus('AI model unavailable; using bundled offline narration.');}
+     const offline=false;
+     if(!voiceModelRef.current){
+       const {env}=await import('@huggingface/transformers');
+       env.remoteHost='https://huggingface.co/';
+       env.remotePathTemplate='{model}/resolve/{revision}/';
+       env.allowLocalModels=false;env.useBrowserCache=true;
+       if(env.backends?.onnx?.wasm){env.backends.onnx.wasm.numThreads=1;env.backends.onnx.wasm.proxy=false;}
+       const {KokoroTTS}=await import('kokoro-js');
+       const failures=[];
+       for(const model of ['onnx-community/Kokoro-82M-ONNX','onnx-community/Kokoro-82M-v1.0-ONNX']){
+         for(const host of ['https://huggingface.co/',window.location.origin+'/api/models/']){
+           try{env.remoteHost=host;setStatus('Loading neural voice (first download may take time)…');voiceModelRef.current=await KokoroTTS.from_pretrained(model,{dtype:'q8',device:'wasm'});break;}
+           catch(e){failures.push(model+' '+host+': '+String(e?.message||e));console.warn('Neural voice load failed',e);}
+         }
+         if(voiceModelRef.current)break;
+       }
+       if(!voiceModelRef.current)throw new Error('Neural voice unavailable. '+failures.join(' | '));
+     }
      const parts=[],timed=[];let total=0;
      for(const [i,scene] of scenes.entries()){
-       setStatus('Generating narration '+(i+1)+' / '+scenes.length);
-       let samples;
-       if(!offline){try{const audio=await voiceModelRef.current.generate(scene.text,{voice:'af_heart'});samples=audio.audio;if(samples?.length&&audio.sampling_rate&&audio.sampling_rate!==24000){const raw=samples,ratio=audio.sampling_rate/24000;samples=new Float32Array(Math.round(raw.length/ratio));for(let j=0;j<samples.length;j++){const p=j*ratio,k=Math.floor(p),f=p-k;samples[j]=(raw[k]||0)*(1-f)+(raw[Math.min(k+1,raw.length-1)]||0)*f;}}if(!samples?.length)throw new Error('Empty narration');}catch(e){console.warn('Kokoro synthesis failed',e);offline=true;}}
-       if(offline){const sam=new Sam();const clean=String(scene.text||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[^a-zA-Z0-9 .,!?'-]/g,' ').replace(/\s+/g,' ').trim();const raw=sam.buf32(clean.toUpperCase(),false);if(!raw?.length)throw new Error('Offline speech returned no samples for scene '+(i+1));samples=new Float32Array(Math.ceil(raw.length*24000/22050));for(let j=0;j<samples.length;j++){const pos=j*22050/24000;const k=Math.floor(pos);samples[j]=(raw[k]||0)*(1-(pos-k))+(raw[k+1]||0)*(pos-k);}}
+       setStatus('Generating neural narration '+(i+1)+' / '+scenes.length);
+       const audio=await voiceModelRef.current.generate(scene.text,{voice:'af_bella'});
+       let samples=audio.audio;
+       if(!samples?.length)throw new Error('Empty neural narration for scene '+(i+1));
+       if(audio.sampling_rate&&audio.sampling_rate!==24000){const raw=samples,ratio=audio.sampling_rate/24000;samples=new Float32Array(Math.round(raw.length/ratio));for(let j=0;j<samples.length;j++){const p=j*ratio,k=Math.floor(p),f=p-k;samples[j]=(raw[k]||0)*(1-f)+(raw[Math.min(k+1,raw.length-1)]||0)*f;}}
        const rate=24000;
        // Preserve sample counts so scene timing remains aligned.
        const processed=new Float32Array(samples.length);
@@ -154,8 +171,8 @@ function App(){
      let n=0;const envelope=[];for(const part of parts)for(const sample of part){view.setInt16(44+n*2,Math.max(-1,Math.min(1,sample))*32767,true);const k=Math.floor(n/480);envelope[k]=(envelope[k]||0)+sample*sample/480;n++;}
      voiceEnvelopeRef.current=envelope.map(v=>Math.sqrt(v));
      const url=URL.createObjectURL(new Blob([buffer],{type:'audio/wav'}));if(audioUrl)URL.revokeObjectURL(audioUrl);
-     setAudioUrl(url);setAudioTrack({name:offline?'Offline narration (smoothed).wav':'Kokoro narration (smoothed).wav'});setScenes(timed);setStatus(offline?'Offline narration ready (synthetic fallback voice)':'Local narration ready');return {url,scenes:timed};
-   }catch(error){console.error('FrameForge narration failure',error);voiceModelRef.current=null;setStatus('Narration v3 failed: '+(error?.message||error));return null;}finally{setGeneratingVoice(false);}
+     setAudioUrl(url);setAudioTrack({name:'Kokoro neural narration.wav'});setScenes(timed);setStatus('Kokoro neural narration ready');return {url,scenes:timed};
+   }catch(error){console.error('FrameForge narration failure',error);voiceModelRef.current=null;setStatus('Neural narration failed: '+(error?.message||error));return null;}finally{setGeneratingVoice(false);}
  };
  useEffect(()=>{
    const host=viewportRef.current;
