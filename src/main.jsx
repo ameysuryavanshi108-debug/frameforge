@@ -127,9 +127,25 @@ function App(){
      for(const [i,scene] of scenes.entries()){
        setStatus('Generating narration '+(i+1)+' / '+scenes.length);
        let samples;
-       if(!offline){try{const audio=await voiceModelRef.current.generate(scene.text,{voice:'af_heart'});samples=audio.audio;if(!samples?.length)throw new Error('Empty narration');}catch(e){console.warn('Kokoro synthesis failed',e);offline=true;}}
+       if(!offline){try{const audio=await voiceModelRef.current.generate(scene.text,{voice:'af_heart'});samples=audio.audio;if(samples?.length&&audio.sampling_rate&&audio.sampling_rate!==24000){const raw=samples,ratio=audio.sampling_rate/24000;samples=new Float32Array(Math.round(raw.length/ratio));for(let j=0;j<samples.length;j++){const p=j*ratio,k=Math.floor(p),f=p-k;samples[j]=(raw[k]||0)*(1-f)+(raw[Math.min(k+1,raw.length-1)]||0)*f;}}if(!samples?.length)throw new Error('Empty narration');}catch(e){console.warn('Kokoro synthesis failed',e);offline=true;}}
        if(offline){const sam=new Sam();const clean=String(scene.text||'').normalize('NFKD').replace(/[\u0300-\u036f]/g,'').replace(/[‘’]/g,"'").replace(/[“”]/g,'"').replace(/[^a-zA-Z0-9 .,!?'-]/g,' ').replace(/\s+/g,' ').trim();const raw=sam.buf32(clean.toUpperCase(),false);if(!raw?.length)throw new Error('Offline speech returned no samples for scene '+(i+1));samples=new Float32Array(Math.ceil(raw.length*24000/22050));for(let j=0;j<samples.length;j++){const pos=j*22050/24000;const k=Math.floor(pos);samples[j]=(raw[k]||0)*(1-(pos-k))+(raw[k+1]||0)*(pos-k);}}
        const rate=24000;
+       // Preserve sample counts so scene timing remains aligned.
+       const processed=new Float32Array(samples.length);
+       let prev=0,high=0,low=0,peak=0;
+       const hp=Math.exp(-2*Math.PI*65/rate),lp=1-Math.exp(-2*Math.PI*(offline?5200:10000)/rate);
+       for(let j=0;j<samples.length;j++){
+         const x=Number.isFinite(samples[j])?samples[j]:0;
+         high=hp*(high+x-prev);prev=x;low+=lp*(high-low);
+         processed[j]=low;peak=Math.max(peak,Math.abs(low));
+       }
+       const gain=Math.min(2.5,.78/Math.max(.001,peak));
+       const fade=Math.min(Math.floor(rate*.012),Math.floor(processed.length/2));
+       for(let j=0;j<processed.length;j++){
+         const edge=fade?Math.min(1,j/fade,(processed.length-1-j)/fade):1;
+         processed[j]=processed[j]*gain*Math.max(0,edge);
+       }
+       samples=processed;
        parts.push(samples);total+=samples.length;timed.push({...scene,duration:samples.length/rate});
      }
      const rate=24000,buffer=new ArrayBuffer(44+total*2),view=new DataView(buffer);
@@ -138,7 +154,7 @@ function App(){
      let n=0;const envelope=[];for(const part of parts)for(const sample of part){view.setInt16(44+n*2,Math.max(-1,Math.min(1,sample))*32767,true);const k=Math.floor(n/480);envelope[k]=(envelope[k]||0)+sample*sample/480;n++;}
      voiceEnvelopeRef.current=envelope.map(v=>Math.sqrt(v));
      const url=URL.createObjectURL(new Blob([buffer],{type:'audio/wav'}));if(audioUrl)URL.revokeObjectURL(audioUrl);
-     setAudioUrl(url);setAudioTrack({name:'Local AI narration.wav'});setScenes(timed);setStatus(offline?'Offline narration ready (synthetic fallback voice)':'Local narration ready');return {url,scenes:timed};
+     setAudioUrl(url);setAudioTrack({name:offline?'Offline narration (smoothed).wav':'Kokoro narration (smoothed).wav'});setScenes(timed);setStatus(offline?'Offline narration ready (synthetic fallback voice)':'Local narration ready');return {url,scenes:timed};
    }catch(error){console.error('FrameForge narration failure',error);voiceModelRef.current=null;setStatus('Narration v3 failed: '+(error?.message||error));return null;}finally{setGeneratingVoice(false);}
  };
  useEffect(()=>{
