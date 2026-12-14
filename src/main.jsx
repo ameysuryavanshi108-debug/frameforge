@@ -122,22 +122,24 @@ function App(){
    setGeneratingVoice(true);setStatus('Loading local voice model…');
    try{
      const offline=false;
+     const originalFetch=window.fetch;
+     const routedFetch=(input,init)=>{
+       const address=typeof input==='string'?input:input instanceof URL?input.href:input.url;
+       const match=address?.match(/^https:\/\/huggingface\.co\/(?:onnx-community|konecth)\/Kokoro-82M-v1\.0-ONNX\/resolve\/main\/([^?]+)(?:\?.*)?$/);
+       if(match)return originalFetch.call(window,window.location.origin+'/api/models/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/'+match[1],init).then(response=>{if(!response.ok)throw new Error('Model asset '+match[1]+' HTTP '+response.status);return response;});
+       return originalFetch.call(window,input,init);
+     };
+     window.fetch=routedFetch;
+     try{
      if(!voiceModelRef.current){
        const {env}=await import('@huggingface/transformers');
-       env.remoteHost='https://huggingface.co/';
+       env.remoteHost=window.location.origin+'/api/models/';
        env.remotePathTemplate='{model}/resolve/{revision}/';
        env.allowLocalModels=false;env.useBrowserCache=true;
        if(env.backends?.onnx?.wasm){env.backends.onnx.wasm.numThreads=1;env.backends.onnx.wasm.proxy=false;}
        const {KokoroTTS}=await import('kokoro-js');
-       const failures=[];
-       for(const model of ['onnx-community/Kokoro-82M-ONNX','onnx-community/Kokoro-82M-v1.0-ONNX']){
-         for(const host of ['https://huggingface.co/',window.location.origin+'/api/models/']){
-           try{env.remoteHost=host;setStatus('Loading neural voice (first download may take time)…');voiceModelRef.current=await KokoroTTS.from_pretrained(model,{dtype:'q8',device:'wasm'});break;}
-           catch(e){failures.push(model+' '+host+': '+String(e?.message||e));console.warn('Neural voice load failed',e);}
-         }
-         if(voiceModelRef.current)break;
-       }
-       if(!voiceModelRef.current)throw new Error('Neural voice unavailable. '+failures.join(' | '));
+       setStatus('Loading neural voice through model proxy…');
+       voiceModelRef.current=await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX',{dtype:'q8',device:'wasm'});
      }
      const parts=[],timed=[];let total=0;
      for(const [i,scene] of scenes.entries()){
@@ -172,6 +174,7 @@ function App(){
      voiceEnvelopeRef.current=envelope.map(v=>Math.sqrt(v));
      const url=URL.createObjectURL(new Blob([buffer],{type:'audio/wav'}));if(audioUrl)URL.revokeObjectURL(audioUrl);
      setAudioUrl(url);setAudioTrack({name:'Kokoro neural narration.wav'});setScenes(timed);setStatus('Kokoro neural narration ready');return {url,scenes:timed};
+     }finally{if(window.fetch===routedFetch)window.fetch=originalFetch;}
    }catch(error){console.error('FrameForge narration failure',error);voiceModelRef.current=null;setStatus('Neural narration failed: '+(error?.message||error));return null;}finally{setGeneratingVoice(false);}
  };
  useEffect(()=>{
