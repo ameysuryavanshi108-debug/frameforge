@@ -652,47 +652,55 @@ function App(){
    };
    drawComposite();
    const stream=outputCanvas.captureStream(exportFps);
-   let audioElement=null,audioContext=null,audioIncluded=false;
-   cleanup=()=>{clearTimeout(exportTimerRef.current);masterTimeRef.current=null;playingRef.current=false;cancelAnimationFrame(drawFrame);audioElement?.pause();audioContext?.close().catch(()=>{});stream.getTracks().forEach(t=>t.stop());setPlaying(false);exportLock.current=false;setExporting(false);};
-   if(exportAudio){
-     try{
-       audioElement=new Audio(exportAudio);audioElement.preload='auto';
-       audioContext=new (window.AudioContext||window.webkitAudioContext)();
-       const source=audioContext.createMediaElementSource(audioElement);
-       const destination=audioContext.createMediaStreamDestination();
-       source.connect(destination);source.connect(audioContext.destination);
-       destination.stream.getAudioTracks().forEach(track=>stream.addTrack(track));
-       await audioContext.resume();await new Promise((resolve,reject)=>{if(audioElement.readyState>=3){resolve();return;}const timeout=setTimeout(()=>reject(new Error('Audio preload timed out')),15000);audioElement.addEventListener('canplay',()=>{clearTimeout(timeout);resolve();},{once:true});audioElement.addEventListener('error',()=>{clearTimeout(timeout);reject(new Error('Audio preload failed'));},{once:true});audioElement.load();});voiceAudioRef.current=audioElement;audioIncluded=true;
-     }catch(error){
-       audioElement?.pause();audioElement=null;
-       if(audioContext){try{await audioContext.close();}catch{}audioContext=null;}
-       throw new Error('Audio could not be connected. Export stopped to avoid a silent video.');
-     }
-   }
+   let muxer=null;
+   cleanup=()=>{clearTimeout(exportTimerRef.current);masterTimeRef.current=null;playingRef.current=false;cancelAnimationFrame(drawFrame);stream.getTracks().forEach(t=>t.stop());muxer?.terminate();setPlaying(false);exportLock.current=false;setExporting(false);};
+   const ends=[];let duration=0;for(const scene of exportScenes){duration+=Number(scene.duration);ends.push(duration);}
+   if(!Number.isFinite(duration)||duration<=0)throw new Error('Invalid scene duration');
+   const narrationBytes=exportAudio?new Uint8Array(await (await fetch(exportAudio)).arrayBuffer()):null;
    const mimeTypes=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
    const supportedMime=mimeTypes.find(type=>(exportFormat==='auto'||type.includes(exportFormat))&&MediaRecorder.isTypeSupported(type));if(!supportedMime)throw new Error('Selected video format is not supported by this browser. Choose Auto or WebM.');
    const recorder=supportedMime?new MediaRecorder(stream,{mimeType:supportedMime,videoBitsPerSecond:Math.round(outputCanvas.width*outputCanvas.height*exportFps*.14),audioBitsPerSecond:128000}):new MediaRecorder(stream);
    const outputType=recorder.mimeType||supportedMime||'video/webm';
    chunksRef.current=[];recorderRef.current=recorder;
    recorder.ondataavailable=e=>{if(e.data.size)chunksRef.current.push(e.data);};
-   recorder.onstop=async()=>{setPlaying(false);
-     cancelAnimationFrame(drawFrame);
-     if(cancelExportRef.current){cleanup();setStatus('Export cancelled');return;}const blob=new Blob(chunksRef.current,{type:outputType});
-     const url=URL.createObjectURL(blob);const a=document.createElement('a');
-     const extension=outputType.includes('mp4')?'mp4':'webm';
-     a.href=url;a.download='frameforge-video.'+extension;a.click();
-     setTimeout(()=>URL.revokeObjectURL(url),1500);
-     audioElement?.pause();
-     if(audioContext){try{await audioContext.close();}catch{}}
-     stream.getTracks().forEach(track=>track.stop());
-     cleanup();setExportProgress(100);setStatus('Export complete: '+outputCanvas.width+'×'+outputCanvas.height+' · '+extension.toUpperCase()+(audioIncluded?' · audio included':''));
+   recorder.onstop=async()=>{
+     playingRef.current=false;setPlaying(false);cancelAnimationFrame(drawFrame);clearTimeout(exportTimerRef.current);stream.getTracks().forEach(t=>t.stop());
+     try{
+       if(cancelExportRef.current){setStatus('Export cancelled');return;}
+       let blob=new Blob(chunksRef.current,{type:outputType});
+       const extension=outputType.includes('mp4')?'mp4':'webm';
+       if(narrationBytes){
+         setStatus('Loading audio/video merger…');setExportProgress(82);
+         const [{FFmpeg},{toBlobURL}]=await Promise.all([import('@ffmpeg/ffmpeg'),import('@ffmpeg/util')]);
+         if(cancelExportRef.current)return;
+         muxer=new FFmpeg();
+         const base='https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm';
+         const coreURL=await toBlobURL(base+'/ffmpeg-core.js','text/javascript');
+         const wasmURL=await toBlobURL(base+'/ffmpeg-core.wasm','application/wasm');
+         try{await muxer.load({coreURL,wasmURL});}finally{URL.revokeObjectURL(coreURL);URL.revokeObjectURL(wasmURL);}
+         if(cancelExportRef.current)return;
+         setStatus('Combining original narration with rendered video…');setExportProgress(88);
+         await muxer.writeFile('silent.'+extension,new Uint8Array(await blob.arrayBuffer()));
+         await muxer.writeFile('narration.wav',narrationBytes);
+         const args=['-i','silent.'+extension,'-i','narration.wav','-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a',extension==='mp4'?'aac':'libopus','-b:a','128k','-t',String(duration)];
+         if(extension==='mp4')args.push('-movflags','+faststart');
+         const code=await muxer.exec([...args,'final.'+extension]);
+         if(code!==0)throw new Error('Audio/video merge failed ('+code+')');
+         const bytes=await muxer.readFile('final.'+extension);
+         if(typeof bytes==='string'||!bytes.length)throw new Error('Merged video is empty');
+         blob=new Blob([bytes],{type:extension==='mp4'?'video/mp4':'video/webm'});
+       }
+       if(cancelExportRef.current){setStatus('Export cancelled');return;}
+       const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download='frameforge-video.'+extension;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+       setExportProgress(100);setStatus('Export complete: '+outputCanvas.width+'×'+outputCanvas.height+' · '+extension.toUpperCase()+(narrationBytes?' · narration merged':''));
+     }catch(error){setStatus(cancelExportRef.current?'Export cancelled':'Post-production failed: '+(error?.message||error));}
+     finally{cleanup();}
    };
    recorder.onerror=()=>{cleanup();setStatus('Export failed. Try a shorter video or another browser.');};
    if(cancelExportRef.current){cleanup();return;}
    playingRef.current=true;setPlaying(true);await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
-   recorder.start(1000);const started=performance.now();if(audioElement){audioElement.addEventListener('ended',()=>{if(recorder.state==='recording')recorder.stop();},{once:true});await audioElement.play();}
-   const ends=[];let duration=0;for(const scene of exportScenes){duration+=Number(scene.duration);ends.push(duration);}
-   if(!Number.isFinite(duration)||duration<=0)throw new Error('Invalid scene duration');
+   if(cancelExportRef.current){cleanup();return;}
+   setStatus('Rendering silent video…');recorder.start(1000);const started=performance.now();
    const deadline=setTimeout(()=>{if(recorder.state==='recording')recorder.stop();},Math.ceil(duration*1000)+750);
    recorder.addEventListener('stop',()=>clearTimeout(deadline),{once:true});
    let previous=-1;
@@ -700,16 +708,16 @@ function App(){
      if(recorder.state==='inactive')return;
      if(cancelExportRef.current){recorder.stop();return;}
      const wallElapsed=(performance.now()-started)/1000;
-     const elapsed=audioElement?audioElement.currentTime:wallElapsed;
-     if(elapsed>=duration||audioElement?.ended){recorder.stop();return;}
+     const elapsed=wallElapsed;
+     if(elapsed>=duration){recorder.stop();return;}
      const index=ends.findIndex(end=>elapsed<end);
      if(index!==previous){previous=index;activeRef.current=index;setActive(index);}
      masterTimeRef.current=elapsed-(ends[index-1]||0);
-     setExportProgress(Math.min(99,Math.floor(elapsed/duration*100)));
+     setExportProgress(Math.min(80,Math.floor(elapsed/duration*80)));
      exportTimerRef.current=setTimeout(advance,Math.max(10,1000/exportFps));
    };advance();
    }catch(error){if(recorderRef.current?.state==='recording'){cancelExportRef.current=true;recorderRef.current.stop();}cleanup();setStatus(error?.message||'Export failed');}
-   finally{if(recorderRef.current?.state!=='recording'){exportLock.current=false;setExporting(false);}}
+   finally{if(recorderRef.current?.state!=='recording'&&!playingRef.current){exportLock.current=false;setExporting(false);}}
  };
 
  const voices=typeof speechSynthesis!=='undefined'?speechSynthesis.getVoices():[];
