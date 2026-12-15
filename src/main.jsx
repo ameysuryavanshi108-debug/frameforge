@@ -187,9 +187,9 @@ function App(){
    const camera=new THREE.PerspectiveCamera(48,1,0.1,300);
    camera.position.set(34,28,42);
    const renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});
-   renderer.setPixelRatio(Math.min(window.devicePixelRatio||1,window.innerWidth<700?1:1.5));
+   renderer.setPixelRatio(1);
    renderer.shadowMap.enabled=true;
-   renderer.shadowMap.type=THREE.PCFSoftShadowMap;
+   renderer.shadowMap.type=THREE.PCFShadowMap;
    renderer.outputColorSpace=THREE.SRGBColorSpace;
    renderer.domElement.className='town-canvas';
    host.appendChild(renderer.domElement);
@@ -205,7 +205,7 @@ function App(){
    const ambient=new THREE.HemisphereLight(nightMode?0x7187b9:sunsetMode?0xffd3a0:0xe8f5ff,nightMode?0x263044:0x65734b,nightMode?.85:sunsetMode?1.65:2.1);scene.add(ambient);
    const sun=new THREE.DirectionalLight(nightMode?0x9fb9e8:sunsetMode?0xffa66e:0xfff0d5,nightMode?.72:sunsetMode?2:2.6);
    sun.position.set(-35,55,28);sun.castShadow=true;
-   sun.shadow.mapSize.set(2048,2048);
+   sun.shadow.mapSize.set(1024,1024);
    sun.shadow.camera.left=-75;sun.shadow.camera.right=75;sun.shadow.camera.top=75;sun.shadow.camera.bottom=-75;
    scene.add(sun);
    const mat=(color,roughness=.9)=>new THREE.MeshStandardMaterial({color,roughness});
@@ -532,7 +532,7 @@ function App(){
        if(action==='kick'||action==='pass')performer.rightLeg.rotation.x=-Math.sin(progress*Math.PI)*1.1;
        if(action==='shoot')performer.rightArm.rotation.x=-2;
      }
-     if(playingRef.current&&ball.visible){while(accumulator>=1/60){physics.timestep=1/60;physics.step();accumulator-=1/60;}}else accumulator=0;
+     if(playingRef.current&&ball.visible){let steps=0;while(accumulator>=1/60&&steps<4){physics.timestep=1/60;physics.step();accumulator-=1/60;steps++;}if(steps===4)accumulator=Math.min(accumulator,1/60);}else accumulator=0;
      const bp=ballBody.translation(),br=ballBody.rotation();ball.position.set(bp.x,bp.y,bp.z);ball.quaternion.set(br.x,br.y,br.z,br.w);
      const expression=sceneExpressionsRef.current[idx]||'neutral';
      const setFace=(c,kind,talking=false)=>{
@@ -643,8 +643,11 @@ function App(){
    const short=exportResolution;outputCanvas.width=format==='16:9'?Math.round(short*16/9/2)*2:short;outputCanvas.height=format==='9:16'?Math.round(short*16/9/2)*2:short;
    const ctx=outputCanvas.getContext('2d');
    if(!ctx){setStatus('Could not prepare the export canvas');return;}
-   let drawFrame=0;
-   const drawComposite=()=>{
+   let drawFrame=0,lastComposite=-Infinity;
+   const drawComposite=(now=performance.now())=>{
+     drawFrame=requestAnimationFrame(drawComposite);
+     if(now-lastComposite<1000/exportFps-2)return;
+     lastComposite=now;
      ctx.clearRect(0,0,outputCanvas.width,outputCanvas.height);
      ctx.drawImage(sourceCanvas,0,0,outputCanvas.width,outputCanvas.height);
      const caption=exportScenes[activeRef.current]?.captionOverride??exportScenes[activeRef.current]?.text??'';
@@ -668,7 +671,6 @@ function App(){
        ctx.fillStyle='#ffffff';ctx.textAlign='center';ctx.textBaseline='middle';
        visibleLines.forEach((text,index)=>ctx.fillText(text,outputCanvas.width/2,boxY+fontSize*.62+index*lineHeight,maxWidth));
      }
-     drawFrame=requestAnimationFrame(drawComposite);
    };
    drawComposite();
    const stream=outputCanvas.captureStream(exportFps);
