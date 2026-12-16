@@ -632,15 +632,17 @@ function App(){
    if(exportLock.current)return;exportLock.current=true;cancelExportRef.current=false;setExporting(true);setExportProgress(0);
    let cleanup=()=>{};
    try{
+   setStatus(voice&&!audioUrl?'Preparing neural narration before recording…':'Preparing video recorder…');
    const generated=voice&&!audioUrl?await generateAINarration():null;
+   if(cancelExportRef.current){setStatus('Export cancelled');return;}
    if(voice&&!audioUrl&&!generated){return;}
-   const exportScenes=generated?.scenes||scenes,exportAudio=generated?.url||audioUrl;
+   const exportScenes=generated?.scenes||scenes,exportAudio=voice?(generated?.url||audioUrl):null;
    const sourceCanvas=canvasRef.current;
    if(!sourceCanvas||!sourceCanvas.captureStream||!window.MediaRecorder){setStatus('Video export is not supported in this browser');return;}
    if(!scenes.length){setStatus('Generate at least one scene before exporting');return;}
    stop();setStatus('Preparing video export…');activeRef.current=0;setActive(0);masterTimeRef.current=0;
    const outputCanvas=document.createElement('canvas');
-   const short=exportResolution;outputCanvas.width=format==='16:9'?Math.round(short*16/9/2)*2:short;outputCanvas.height=format==='9:16'?Math.round(short*16/9/2)*2:short;
+   const mobile=/Android|iPhone|iPad/i.test(navigator.userAgent);const short=mobile?Math.min(exportResolution,480):exportResolution;outputCanvas.width=format==='16:9'?Math.round(short*16/9/2)*2:short;outputCanvas.height=format==='9:16'?Math.round(short*16/9/2)*2:short;
    const ctx=outputCanvas.getContext('2d');
    if(!ctx){setStatus('Could not prepare the export canvas');return;}
    let drawFrame=0,lastComposite=-Infinity;
@@ -673,7 +675,7 @@ function App(){
      }
    };
    drawComposite();
-   const stream=outputCanvas.captureStream(exportFps);
+   const stream=outputCanvas.captureStream(mobile?Math.min(exportFps,24):exportFps);
    let muxer=null;
    cleanup=()=>{clearTimeout(exportTimerRef.current);masterTimeRef.current=null;playingRef.current=false;cancelAnimationFrame(drawFrame);stream.getTracks().forEach(t=>t.stop());muxer?.terminate();setPlaying(false);exportLock.current=false;setExporting(false);};
    const ends=[];let duration=0;for(const scene of exportScenes){duration+=Number(scene.duration);ends.push(duration);}
@@ -713,16 +715,16 @@ function App(){
          blob=new Blob([bytes],{type:extension==='mp4'?'video/mp4':'video/webm'});
        }
        if(cancelExportRef.current){setStatus('Export cancelled');return;}
-       const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download='frameforge-video.'+extension;link.click();setTimeout(()=>URL.revokeObjectURL(url),30000);
+       const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download='frameforge-video.'+extension;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),300000);
        setExportProgress(100);setStatus('Export complete: '+outputCanvas.width+'×'+outputCanvas.height+' · '+extension.toUpperCase()+(narrationBytes?' · narration merged':''));
      }catch(error){setStatus(cancelExportRef.current?'Export cancelled':'Post-production failed: '+(error?.message||error));}
      finally{cleanup();}
    };
    recorder.onerror=()=>{cleanup();setStatus('Export failed. Try a shorter video or another browser.');};
    if(cancelExportRef.current){cleanup();return;}
-   playingRef.current=true;setPlaying(true);await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
+   playingRef.current=true;setPlaying(true);await new Promise(resolve=>{const timer=setTimeout(resolve,500);requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(timer);resolve();}));});
    if(cancelExportRef.current){cleanup();return;}
-   setStatus('Rendering silent video…');recorder.start(1000);const started=performance.now();
+   setStatus('Rendering silent video…');setExportProgress(1);recorder.start(1000);const started=performance.now();
    const deadline=setTimeout(()=>{if(recorder.state==='recording')recorder.stop();},Math.ceil(duration*1000)+750);
    recorder.addEventListener('stop',()=>clearTimeout(deadline),{once:true});
    let previous=-1;
@@ -735,7 +737,7 @@ function App(){
      const index=ends.findIndex(end=>elapsed<end);
      if(index!==previous){previous=index;activeRef.current=index;setActive(index);}
      masterTimeRef.current=elapsed-(ends[index-1]||0);
-     setExportProgress(Math.min(80,Math.floor(elapsed/duration*80)));
+     setExportProgress(Math.max(1,Math.min(80,Math.floor(elapsed/duration*80))));
      exportTimerRef.current=setTimeout(advance,Math.max(10,1000/exportFps));
    };advance();
    }catch(error){if(recorderRef.current?.state==='recording'){cancelExportRef.current=true;recorderRef.current.stop();}cleanup();setStatus(error?.message||'Export failed');}
