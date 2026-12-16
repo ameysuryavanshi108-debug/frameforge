@@ -35,12 +35,6 @@ function classifyActionSequence(text,duration=4){
  add(/\b(?:appeared|showed up)\b/g,'appear');
  for(const e of found){if(e.action==='other-turn'||e.action==='appear-behind')e.actor='other';if(e.action==='lead-turn')e.actor='lead';if(e.action==='appear'&&/\b(?:message|notification|warning)\b/.test(t))e.action='screen-message';}
  add(/\b(?:eat|eats|ate|eating|bites|bit|holding|holds|held)\b/g,'eat');
- add(/\b(?:waved|waves|waving|wave)\b/g,'wave');
- add(/\b(?:pointed|points|pointing)\b/g,'point');
- add(/\b(?:sat down|sits down|sitting|sat)\b/g,'sit');
- add(/\b(?:stood up|stands up|standing up)\b/g,'stand');
- add(/\b(?:jumped|jumps|jumping)\b/g,'jump');
- add(/\b(?:laughed|laughs|laughing)\b/g,'laugh');
  add(/\b(?:kick|kicks|kicked|kicking)\b/g,'kick');
  add(/\b(?:pass|passes|passed|passing)\b/g,'pass');
  add(/\b(?:dribble|dribbles|dribbled|dribbling)\b/g,'dribble');
@@ -411,10 +405,8 @@ function App(){
    let poseSceneIndex=-1,lastPlan=null;
    const anchors={road:[0,7],house:[-30,40],park:[35,-33],shop:[4,-52],cafe:[-30,-57],sports:[35,65],interior:[-64,65],classroom:[-65,-61]};
    const sceneLeadStart=new THREE.Vector3(),sceneOtherStart=new THREE.Vector3();
-   let lastAnimationTime=performance.now();
    const animate=()=>{
      frame=requestAnimationFrame(animate);
-     const animationNow=performance.now(),dt=Math.min(.1,Math.max(.001,(animationNow-lastAnimationTime)/1000));lastAnimationTime=animationNow;
      const elapsed=clock.getElapsedTime(),idx=activeRef.current;
      const plan=storyPlanRef.current[idx]||{location:'road',shot:'pair'};
      const light=plan.lighting||environment;
@@ -463,10 +455,10 @@ function App(){
      const stride=activeMove&&playingRef.current?Math.sin(sceneElapsed*moveSpeed):0;
      const moveBlend=activeMove&&playingRef.current?1:0;
      const movementBlend=activeMove&&playingRef.current?3.4:5.5;
-     lead.group.position.x=THREE.MathUtils.damp(lead.group.position.x,leadTarget.x,movementBlend,dt);
-     lead.group.position.z=THREE.MathUtils.damp(lead.group.position.z,leadTarget.z,movementBlend,dt);
-     other.group.position.x=THREE.MathUtils.damp(other.group.position.x,otherTarget.x,4.2,dt);
-     other.group.position.z=THREE.MathUtils.damp(other.group.position.z,otherTarget.z,4.2,dt);
+     lead.group.position.x=THREE.MathUtils.damp(lead.group.position.x,leadTarget.x,movementBlend,1/60);
+     lead.group.position.z=THREE.MathUtils.damp(lead.group.position.z,leadTarget.z,movementBlend,1/60);
+     other.group.position.x=THREE.MathUtils.damp(other.group.position.x,otherTarget.x,4.2,1/60);
+     other.group.position.z=THREE.MathUtils.damp(other.group.position.z,otherTarget.z,4.2,1/60);
      lead.group.position.y=basePositions[0].y+(moveBlend?Math.abs(stride)*.09:0);
      other.group.position.y=basePositions[1].y;
      // Full-body gait: opposite arm and leg swings, with a gentle idle breathing motion.
@@ -518,29 +510,7 @@ function App(){
      const cast=[lead,other,...extraCharacters];
      const performer=cast[({lead:0,other:1,extra0:2,extra1:3,extra2:4})[actor]??0];
      const progress=THREE.MathUtils.clamp((sceneElapsed-currentEvent.start)/Math.max(.1,currentEvent.end-currentEvent.start),0,1);
-     extraCharacters.forEach((c,i)=>{c.group.position.y=0;c.leftArm.rotation.z=0;c.rightArm.rotation.z=0;c.leftArm.elbow.rotation.x=0;c.rightArm.elbow.rotation.x=0;c.leftLeg.elbow.rotation.x=0;c.rightLeg.elbow.rotation.x=0;const acting=performer===c&&playingRef.current;const gait=acting&&moving?Math.sin(sceneElapsed*6):0;c.leftLeg.rotation.x=gait*.6;c.rightLeg.rotation.x=-gait*.6;c.leftArm.rotation.x=-gait*.5;c.rightArm.rotation.x=gait*.5;if(acting&&moving){const target=lead.group.position;const dx=target.x-c.group.position.x,dz=target.z-c.group.position.z;const d=Math.hypot(dx,dz);if(d>2.2){const speed=(action==='run'?3.9:1.5)*dt;c.group.position.x+=dx/d*speed;c.group.position.z+=dz/d*speed;faceTarget(c,c.group.position,target);}}if(acting&&action==='talk')c.rightArm.rotation.x=-.5+Math.sin(elapsed*4)*.2;});
-     for(const c of cast){
-       const acting=playingRef.current&&c===performer;
-       const state=c.group.userData.animationPose||(c.group.userData.animationPose={wave:0,point:0,sit:0,jump:0,laugh:0});
-       for(const key of ['wave','point','jump','laugh'])state[key]=THREE.MathUtils.damp(state[key],acting&&action===key?1:0,10,dt);
-       if(acting&&action==='sit')c.group.userData.seated=true;
-       if(acting&&['stand','walk','run','approach','jump'].includes(action))c.group.userData.seated=false;
-       if(!playingRef.current)c.group.userData.seated=false;
-       state.sit=THREE.MathUtils.damp(state.sit,c.group.userData.seated?1:0,8,dt);
-       c.rightArm.rotation.z-=state.wave*2.2;
-       c.rightArm.elbow.rotation.x-=state.wave*(.65+.35*Math.sin(sceneElapsed*12));
-       c.rightArm.rotation.x-=state.point*1.45;
-       c.leftLeg.rotation.x-=state.sit*1.4;c.rightLeg.rotation.x-=state.sit*1.4;
-       c.leftLeg.elbow.rotation.x+=state.sit*1.4;c.rightLeg.elbow.rotation.x+=state.sit*1.4;
-       c.group.position.y-=state.sit*.75;
-       c.group.position.y+=state.jump*Math.sin(progress*Math.PI)*.85;
-       c.torso.rotation.x=state.laugh*Math.sin(sceneElapsed*12)*.08;
-     }
-     for(let i=0;i<cast.length;i++)for(let j=i+1;j<cast.length;j++){
-       const a=cast[i].group,b=cast[j].group;if(!a.visible||!b.visible)continue;
-       const dx=b.position.x-a.position.x,dz=b.position.z-a.position.z,d=Math.hypot(dx,dz);
-       if(d<1.35){const nx=d>.001?dx/d:1,nz=d>.001?dz/d:0,push=(1.35-d)*.5*Math.min(1,dt*12);a.position.x-=nx*push;a.position.z-=nz*push;b.position.x+=nx*push;b.position.z+=nz*push;}
-     }
+     extraCharacters.forEach((c,i)=>{const acting=performer===c&&playingRef.current;const gait=acting&&moving?Math.sin(sceneElapsed*6):0;c.leftLeg.rotation.x=gait*.6;c.rightLeg.rotation.x=-gait*.6;c.leftArm.rotation.x=-gait*.5;c.rightArm.rotation.x=gait*.5;if(acting&&moving){const target=lead.group.position;const dx=target.x-c.group.position.x,dz=target.z-c.group.position.z;const d=Math.hypot(dx,dz);if(d>2.2){const speed=action==='run'?.065:.025;c.group.position.x+=dx/d*speed;c.group.position.z+=dz/d*speed;faceTarget(c,c.group.position,target);}}if(acting&&action==='talk')c.rightArm.rotation.x=-.5+Math.sin(elapsed*4)*.2;});
      const interactionKey=idx+':'+currentEvent.start+':'+action+':'+actor;
      const fresh=interactionKey!==lastInteraction;
      if(!playingRef.current){lastInteraction='';passTarget=null;}
@@ -594,7 +564,7 @@ function App(){
          c.leftBrow.position.y=.30;c.rightBrow.position.y=.30;
          c.leftBrow.rotation.z=.42;c.rightBrow.rotation.z=-.42;
        }
-       if(talking){const audio=voiceAudioRef.current;const absoluteTime=timelineScenesRef.current.slice(0,idx).reduce((sum,item)=>sum+Number(item.duration),0)+sceneElapsed;const level=voiceEnvelopeRef.current?.[Math.floor((audio&&!audio.paused?audio.currentTime:absoluteTime)*50)];c.mouth.visible=true;c.smile.visible=false;c.mouth.scale.y=level==null?1.15+Math.abs(Math.sin(elapsed*10))*1.05:1+Math.min(3,level*12);}
+       if(talking){const audio=voiceAudioRef.current;const level=audio&&!audio.paused?voiceEnvelopeRef.current?.[Math.floor(audio.currentTime*50)]:null;c.mouth.visible=true;c.smile.visible=false;c.mouth.scale.y=level==null?1.15+Math.abs(Math.sin(elapsed*10))*1.05:1+Math.min(3,level*12);}
      };
      setFace(lead,actor==='lead'?expression:'neutral',action==='talk'&&actor==='lead'&&playingRef.current);
      // Red character keeps a normal face unless the script explicitly establishes that it is blank.
@@ -603,13 +573,13 @@ function App(){
      if(!redFaceBlank)setFace(other,actor==='other'?expression:'neutral',action==='talk'&&actor==='other'&&playingRef.current);
      extraCharacters.forEach(c=>setFace(c,performer===c?expression:'neutral',performer===c&&action==='talk'));
      // Subtle periodic blinks and small eye glances keep faces alive without dance-like motion.
-     cast.forEach((c,i)=>{
+     characters.forEach((c,i)=>{
        const blinkPhase=(elapsed+i*1.35)%4.1;
        const blink=blinkPhase<.16 ? Math.max(.12,Math.abs(blinkPhase-.08)/.08) : 1;
        c.leftEye.scale.y*=blink;c.rightEye.scale.y*=blink;
        const glance=Math.sin(elapsed*.72+i*1.8)*.035;
        c.leftEye.position.x=-.19+glance;c.rightEye.position.x=.19+glance;
-       const talking=playingRef.current&&action==='talk'&&c===performer;
+       const talking=playingRef.current&&action==='talk'&&i===(actor==='other'?1:0);
        c.headGroup.rotation.y=(talking?Math.sin(elapsed*2)*.045:0)+Math.sin(elapsed*.48+i*1.6)*.035;
        c.headGroup.rotation.x=Math.sin(elapsed*.62+i*1.2)*.02;
        c.headGroup.rotation.z=Math.sin(elapsed*.4+i)*.012;
