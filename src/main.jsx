@@ -108,7 +108,8 @@ function App(){
  const [leadColor,setLeadColor]=useState(()=>savedProject?.leadColor||'#2878d0'),[friendColor,setFriendColor]=useState(()=>savedProject?.friendColor||'#bd4e56');
  const [cameraStyle,setCameraStyle]=useState(()=>savedProject?.cameraStyle||'cinematic'),[environment,setEnvironment]=useState(()=>savedProject?.environment||'day');
  const [audioTrack,setAudioTrack]=useState(null),[audioUrl,setAudioUrl]=useState(''),[generatingVoice,setGeneratingVoice]=useState(false);
- const canvasRef=useRef(null), viewportRef=useRef(null), timerRef=useRef(null), recorderRef=useRef(null), chunksRef=useRef([]), activeRef=useRef(0), playingRef=useRef(false);
+ const canvasRef=useRef(null), viewportRef=useRef(null), timerRef=useRef(null), activeRef=useRef(0), playingRef=useRef(false);
+ const mobile=/Android|iPhone|iPad/i.test(navigator.userAgent);
  const [previewEnabled,setPreviewEnabled]=useState(true),[graphicsError,setGraphicsError]=useState('');
  const current=scenes[active]||scenes[0];
  const timelineScenesRef=useRef(scenes);timelineScenesRef.current=scenes;
@@ -118,7 +119,7 @@ function App(){
  const sceneExpressionsRef=useRef(analysis.expressions);sceneExpressionsRef.current=analysis.expressions;
  const sceneBlankFaceRef=useRef(analysis.blankFaces);sceneBlankFaceRef.current=analysis.blankFaces;
  const sceneStartTimeRef=useRef(Date.now());
- const masterTimeRef=useRef(null);const exportTimerRef=useRef(null);
+ const masterTimeRef=useRef(null);
  const previewEpochRef=useRef(0);
  useEffect(()=>{if(!playingRef.current){activeRef.current=active;sceneStartTimeRef.current=Date.now();}},[active]);
  useEffect(()=>{playingRef.current=playing;},[playing]);
@@ -164,66 +165,47 @@ function App(){
  const editScene=(id,patch)=>changeScenes(old=>old.map(s=>s.id===id?{...s,...patch}:s),{timingChanged:'text' in patch||'duration' in patch});
  const speak=(text)=>{if(!('speechSynthesis'in window)){setStatus('Speech synthesis is not supported in this browser');return;}window.speechSynthesis.cancel();const u=new SpeechSynthesisUtterance(text);const voices=window.speechSynthesis.getVoices();if(voiceName!=='Default voice'){const v=voices.find(x=>x.name===voiceName);if(v)u.voice=v;}u.rate=rate;window.speechSynthesis.speak(u);};
  const stop=()=>{previewEpochRef.current++;masterTimeRef.current=null;voiceAudioRef.current?.pause();voiceAudioRef.current=null;playingRef.current=false;setPlaying(false);clearTimeout(timerRef.current);window.speechSynthesis?.cancel();};
- const voiceModelRef=useRef(null),voiceAudioRef=useRef(null),voiceAnalyserRef=useRef(null),voiceContextRef=useRef(null),voiceEnvelopeRef=useRef(null);
- const generateAINarration=async()=>{
-   if(generatingVoice||!scenes.length)return null;
+ const voiceAudioRef=useRef(null),voiceEnvelopeRef=useRef(null);
+ const exportLock=useRef(false),jobRef=useRef(null),renderRef=useRef(null);
+ const [download,setDownload]=useState(null);
+ useEffect(()=>()=>{if(download)URL.revokeObjectURL(download.url);},[download]);
+ useEffect(()=>()=>jobRef.current?.abort(),[]);
+ const cancelJob=()=>jobRef.current?.abort(new Error('Cancelled. You can retry.'));
+ const generateAINarration=async(parent)=>{
+   if(generatingVoice||!scenes.length||(!parent&&jobRef.current))return null;
+   const job=parent||new AbortController();
+   jobRef.current=job;
    stop();setGeneratingVoice(true);setStatus('Loading local voice model…');
+   let worker,timer;
    try{
-     const offline=false;
-     const originalFetch=window.fetch;
-     const routedFetch=(input,init)=>{
-       const address=typeof input==='string'?input:input instanceof URL?input.href:input.url;
-       const match=address?.match(/^https:\/\/huggingface\.co\/(?:onnx-community|konecth)\/Kokoro-82M-v1\.0-ONNX\/resolve\/main\/([^?]+)(?:\?.*)?$/);
-       if(match)return originalFetch.call(window,window.location.origin+'/api/models/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/main/'+match[1],init).then(response=>{if(!response.ok)throw new Error('Model asset '+match[1]+' HTTP '+response.status);return response;});
-       return originalFetch.call(window,input,init);
-     };
-     window.fetch=routedFetch;
-     try{
-     if(!voiceModelRef.current){
-       const {env}=await import('@huggingface/transformers');
-       env.remoteHost=window.location.origin+'/api/models/';
-       env.remotePathTemplate='{model}/resolve/{revision}/';
-       env.allowLocalModels=false;env.useBrowserCache=true;
-       if(env.backends?.onnx?.wasm){env.backends.onnx.wasm.numThreads=1;env.backends.onnx.wasm.proxy=false;}
-       const {KokoroTTS}=await import('kokoro-js');
-       setStatus('Loading neural voice through model proxy…');
-       voiceModelRef.current=await KokoroTTS.from_pretrained('onnx-community/Kokoro-82M-v1.0-ONNX',{dtype:'q8',device:'wasm'});
-     }
-     const parts=[],timed=[];let total=0;
-     for(const [i,scene] of scenes.entries()){
-       setStatus('Generating neural narration '+(i+1)+' / '+scenes.length);
-       const audio=await voiceModelRef.current.generate(scene.text,{voice:'af_bella'});
-       let samples=audio.audio;
-       if(!samples?.length)throw new Error('Empty neural narration for scene '+(i+1));
-       if(audio.sampling_rate&&audio.sampling_rate!==24000){const raw=samples,ratio=audio.sampling_rate/24000;samples=new Float32Array(Math.round(raw.length/ratio));for(let j=0;j<samples.length;j++){const p=j*ratio,k=Math.floor(p),f=p-k;samples[j]=(raw[k]||0)*(1-f)+(raw[Math.min(k+1,raw.length-1)]||0)*f;}}
-       const rate=24000;
-       // Preserve sample counts so scene timing remains aligned.
-       const processed=new Float32Array(samples.length);
-       let prev=0,high=0,low=0,peak=0;
-       const hp=Math.exp(-2*Math.PI*65/rate),lp=1-Math.exp(-2*Math.PI*(offline?5200:10000)/rate);
-       for(let j=0;j<samples.length;j++){
-         const x=Number.isFinite(samples[j])?samples[j]:0;
-         high=hp*(high+x-prev);prev=x;low+=lp*(high-low);
-         processed[j]=low;peak=Math.max(peak,Math.abs(low));
-       }
-       const gain=Math.min(2.5,.78/Math.max(.001,peak));
-       const fade=Math.min(Math.floor(rate*.012),Math.floor(processed.length/2));
-       for(let j=0;j<processed.length;j++){
-         const edge=fade?Math.min(1,j/fade,(processed.length-1-j)/fade):1;
-         processed[j]=processed[j]*gain*Math.max(0,edge);
-       }
-       samples=processed;
-       parts.push(samples);total+=samples.length;timed.push({...scene,duration:samples.length/rate});
-     }
-     const rate=24000,buffer=new ArrayBuffer(44+total*2),view=new DataView(buffer);
-     const str=(offset,t)=>{for(let i=0;i<t.length;i++)view.setUint8(offset+i,t.charCodeAt(i));};
-     str(0,'RIFF');view.setUint32(4,36+total*2,true);str(8,'WAVE');str(12,'fmt ');view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);view.setUint32(24,rate,true);view.setUint32(28,rate*2,true);view.setUint16(32,2,true);view.setUint16(34,16,true);str(36,'data');view.setUint32(40,total*2,true);
-     let n=0;const envelope=[];for(const part of parts)for(const sample of part){view.setInt16(44+n*2,Math.max(-1,Math.min(1,sample))*32767,true);const k=Math.floor(n/480);envelope[k]=(envelope[k]||0)+sample*sample/480;n++;}
-     voiceEnvelopeRef.current=envelope.map(v=>Math.sqrt(v));
-     const url=URL.createObjectURL(new Blob([buffer],{type:'audio/wav'}));if(audioUrl)URL.revokeObjectURL(audioUrl);
-     setAudioUrl(url);setAudioTrack({name:'Kokoro neural narration.wav'});setScenes(timed);setStatus('Kokoro neural narration ready');return {url,scenes:timed};
-     }finally{if(window.fetch===routedFetch)window.fetch=originalFetch;}
-   }catch(error){console.error('FrameForge narration failure',error);voiceModelRef.current=null;setStatus('Neural narration failed: '+(error?.message||error));return null;}finally{setGeneratingVoice(false);}
+     worker=new Worker(new URL('./narration.worker.js',import.meta.url),{type:'module'});
+     const result=await new Promise((resolve,reject)=>{
+       const watch=()=>{clearTimeout(timer);timer=setTimeout(()=>job.abort(new Error('Narration timed out. Check your connection and retry.')),180000);};
+       watch();
+       job.signal.addEventListener('abort',()=>reject(job.signal.reason),{once:true});
+       worker.onerror=e=>reject(new Error(e.message||'Voice worker failed to start'));
+       worker.onmessage=({data})=>{
+         if(data.error)return reject(new Error(data.error));
+         if(data.buffer)return resolve(data);
+         watch();setStatus(data.message);
+         if(parent)setExportProgress(2+Math.floor(data.progress*23));
+       };
+       worker.postMessage(scenes);
+     });
+     job.signal.throwIfAborted();
+     const {buffer,levels,timed}=result;
+     const url=URL.createObjectURL(new Blob([buffer],{type:'audio/wav'}));
+     if(audioUrl)URL.revokeObjectURL(audioUrl);
+     voiceEnvelopeRef.current=levels;
+     setAudioUrl(url);setAudioTrack({name:'Kokoro neural narration.wav'});setScenes(timed);
+     setStatus('Kokoro neural narration ready');return {url,scenes:timed};
+   }catch(error){
+     if(parent)throw error;
+     setStatus('Narration stopped. '+error.message);return null;
+   }finally{
+     clearTimeout(timer);worker?.terminate();setGeneratingVoice(false);
+     if(!parent)jobRef.current=null;
+   }
  };
  useEffect(()=>{
    const host=viewportRef.current;
@@ -236,7 +218,7 @@ function App(){
    const camera=new THREE.PerspectiveCamera(48,1,0.1,300);
    camera.position.set(34,28,42);
    let renderer;
-   try{renderer=new THREE.WebGLRenderer({antialias:true,preserveDrawingBuffer:true});}
+   try{renderer=new THREE.WebGLRenderer({antialias:!mobile,preserveDrawingBuffer:true});}
    catch(error){
      console.warn('FrameForge WebGL unavailable',error);
      const message='3D graphics unavailable in this browser. You can still edit scenes and generate narration.';
@@ -244,7 +226,7 @@ function App(){
      return;
    }
    renderer.setPixelRatio(1);
-   renderer.shadowMap.enabled=true;
+   renderer.shadowMap.enabled=!mobile;
    renderer.shadowMap.type=THREE.PCFShadowMap;
    renderer.outputColorSpace=THREE.SRGBColorSpace;
    renderer.domElement.className='town-canvas';
@@ -458,14 +440,14 @@ function App(){
    controls.addEventListener('change',invalidate);
    const onContextLost=event=>{
      event.preventDefault();contextLost=true;
-     if(exportLock.current)cancelExportRef.current=true;
+     if(exportLock.current)jobRef.current?.abort(new Error('Graphics interrupted. Retry once the preview recovers.'));
      else if(playingRef.current)stop();
      const message='3D preview temporarily unavailable. Waiting for graphics recovery…';setGraphicsError(message);setStatus(message);
    };
    const onContextRestored=()=>{contextLost=false;resize();setGraphicsError('');setStatus('3D preview recovered');};
    renderer.domElement.addEventListener('webglcontextlost',onContextLost);
    renderer.domElement.addEventListener('webglcontextrestored',onContextRestored);
-   const clock=new THREE.Clock();
+   const clockStart=performance.now();
    const cameraShots=[
      {p:new THREE.Vector3(18,13,24),t:new THREE.Vector3(0,1.5,7)},
      {p:new THREE.Vector3(-13,9,18),t:new THREE.Vector3(0,1.5,7)},
@@ -478,8 +460,17 @@ function App(){
    let poseSceneIndex=-1,lastPlan=null;
    const anchors={road:[0,7],house:[-30,40],park:[35,-33],shop:[4,-52],cafe:[-30,-57],sports:[35,65],interior:[-64,65],classroom:[-65,-61]};
    const sceneLeadStart=new THREE.Vector3(),sceneOtherStart=new THREE.Vector3();
-   const animate=(now=performance.now())=>{
-     frame=requestAnimationFrame(animate);
+   const animate=(now=performance.now(),sample=null)=>{
+     if(!sample){
+       frame=requestAnimationFrame(animate);
+       if(exportLock.current)return;
+     }else if(contextLost)throw new Error('3D graphics interrupted');
+     if(sample?.time===0){
+       poseSceneIndex=-1;lastPlan=null;lastInteraction='';accumulator=0;passTarget=null;
+       camera.userData.directorCut=null;
+       ballBody.setTranslation({x:35,y:.45,z:65},true);
+       ballBody.setLinvel({x:0,y:0,z:0},true);
+     }
      if(contextLost)return;
      const isPlaying=playingRef.current,idx=activeRef.current;
      const activeScene=timelineScenesRef.current[idx],plan=storyPlanRef.current[idx]||fallbackPlan;
@@ -497,7 +488,8 @@ function App(){
        if(renderer.domElement.width!==w||renderer.domElement.height!==h)renderer.setSize(w,h,false);
        camera.aspect=w/h;camera.updateProjectionMatrix();
      }
-     const elapsed=clock.getElapsedTime();
+     const elapsed=sample?.time??((performance.now()-clockStart)/1000);
+     const dt=sample?.dt??1/60;
      const light=plan.lighting||environment;
      const sky=light==='night'?'#17243b':light==='sunset'?'#e9a17e':'#a9d4ee';
      scene.background.set(sky);scene.fog.color.set(sky);ambient.intensity=light==='night'?.85:light==='sunset'?1.65:2.1;sun.intensity=light==='night'?.72:light==='sunset'?2:2.6;sun.color.set(light==='night'?'#9fb9e8':light==='sunset'?'#ffa66e':'#fff0d5');
@@ -544,10 +536,10 @@ function App(){
      const stride=activeMove&&playingRef.current?Math.sin(sceneElapsed*moveSpeed):0;
      const moveBlend=activeMove&&playingRef.current?1:0;
      const movementBlend=activeMove&&playingRef.current?3.4:5.5;
-     lead.group.position.x=THREE.MathUtils.damp(lead.group.position.x,leadTarget.x,movementBlend,1/60);
-     lead.group.position.z=THREE.MathUtils.damp(lead.group.position.z,leadTarget.z,movementBlend,1/60);
-     other.group.position.x=THREE.MathUtils.damp(other.group.position.x,otherTarget.x,4.2,1/60);
-     other.group.position.z=THREE.MathUtils.damp(other.group.position.z,otherTarget.z,4.2,1/60);
+     lead.group.position.x=THREE.MathUtils.damp(lead.group.position.x,leadTarget.x,movementBlend,dt);
+     lead.group.position.z=THREE.MathUtils.damp(lead.group.position.z,leadTarget.z,movementBlend,dt);
+     other.group.position.x=THREE.MathUtils.damp(other.group.position.x,otherTarget.x,4.2,dt);
+     other.group.position.z=THREE.MathUtils.damp(other.group.position.z,otherTarget.z,4.2,dt);
      lead.group.position.y=basePositions[0].y+(moveBlend?Math.abs(stride)*.09:0);
      other.group.position.y=basePositions[1].y;
      // Full-body gait: opposite arm and leg swings, with a gentle idle breathing motion.
@@ -599,11 +591,11 @@ function App(){
      const cast=[lead,other,...extraCharacters];
      const performer=cast[({lead:0,other:1,extra0:2,extra1:3,extra2:4})[actor]??0];
      const progress=THREE.MathUtils.clamp((sceneElapsed-currentEvent.start)/Math.max(.1,currentEvent.end-currentEvent.start),0,1);
-     extraCharacters.forEach((c,i)=>{const acting=performer===c&&playingRef.current;const gait=acting&&moving?Math.sin(sceneElapsed*6):0;c.leftLeg.rotation.x=gait*.6;c.rightLeg.rotation.x=-gait*.6;c.leftArm.rotation.x=-gait*.5;c.rightArm.rotation.x=gait*.5;if(acting&&moving){const target=lead.group.position;const dx=target.x-c.group.position.x,dz=target.z-c.group.position.z;const d=Math.hypot(dx,dz);if(d>2.2){const speed=action==='run'?.065:.025;c.group.position.x+=dx/d*speed;c.group.position.z+=dz/d*speed;faceTarget(c,c.group.position,target);}}if(acting&&action==='talk')c.rightArm.rotation.x=-.5+Math.sin(elapsed*4)*.2;});
+     extraCharacters.forEach((c,i)=>{const acting=performer===c&&playingRef.current;const gait=acting&&moving?Math.sin(sceneElapsed*6):0;c.leftLeg.rotation.x=gait*.6;c.rightLeg.rotation.x=-gait*.6;c.leftArm.rotation.x=-gait*.5;c.rightArm.rotation.x=gait*.5;if(acting&&moving){const target=lead.group.position;const dx=target.x-c.group.position.x,dz=target.z-c.group.position.z;const d=Math.hypot(dx,dz);if(d>2.2){const speed=(action==='run'?.065:.025)*dt*60;c.group.position.x+=dx/d*speed;c.group.position.z+=dz/d*speed;faceTarget(c,c.group.position,target);}}if(acting&&action==='talk')c.rightArm.rotation.x=-.5+Math.sin(elapsed*4)*.2;});
      const interactionKey=idx+':'+currentEvent.start+':'+action+':'+actor;
      const fresh=interactionKey!==lastInteraction;
      if(!playingRef.current){lastInteraction='';passTarget=null;}
-     const physicsNow=performance.now();accumulator+=Math.min(.1,(physicsNow-lastPhysicsTime)/1000);lastPhysicsTime=physicsNow;
+     const physicsNow=performance.now();accumulator+=sample?dt:Math.min(.1,(physicsNow-lastPhysicsTime)/1000);lastPhysicsTime=physicsNow;
      const p=performer.group.position;
      if(fresh&&playingRef.current){lastInteraction=interactionKey;passTarget=null;if(action==='eat')foodRemaining=1;
        if(ball.visible){ballBody.setTranslation({x:p.x,y:action==='shoot'?2:.45,z:p.z+1},true);ballBody.setLinvel({x:0,y:0,z:0},true);
@@ -653,7 +645,7 @@ function App(){
          c.leftBrow.position.y=.30;c.rightBrow.position.y=.30;
          c.leftBrow.rotation.z=.42;c.rightBrow.rotation.z=-.42;
        }
-       if(talking){const audio=voiceAudioRef.current;const level=audio&&!audio.paused?voiceEnvelopeRef.current?.[Math.floor(audio.currentTime*50)]:null;c.mouth.visible=true;c.smile.visible=false;c.mouth.scale.y=level==null?1.15+Math.abs(Math.sin(elapsed*10))*1.05:1+Math.min(3,level*12);}
+       if(talking){const audio=voiceAudioRef.current;const level=sample?(sample.voiced?voiceEnvelopeRef.current?.[Math.floor(sample.time*50)]:null):audio&&!audio.paused?voiceEnvelopeRef.current?.[Math.floor(audio.currentTime*50)]:null;c.mouth.visible=true;c.smile.visible=false;c.mouth.scale.y=level==null?1.15+Math.abs(Math.sin(elapsed*10))*1.05:1+Math.min(3,level*12);}
      };
      setFace(lead,actor==='lead'?expression:'neutral',action==='talk'&&actor==='lead'&&playingRef.current);
      // Red character keeps a normal face unless the script explicitly establishes that it is blank.
@@ -712,132 +704,80 @@ function App(){
      controls.update();
      renderer.render(scene,camera);
    };
+   renderRef.current=sample=>animate(performance.now(),sample);
    animate();
    setStatus(previous=>previous==='Starting the 3D preview…'?'3D preview ready':previous);
-   return ()=>{cancelAnimationFrame(frame);observer.disconnect();visibilityObserver?.disconnect();controls.removeEventListener('change',invalidate);renderer.domElement.removeEventListener('webglcontextlost',onContextLost);renderer.domElement.removeEventListener('webglcontextrestored',onContextRestored);controls.dispose();physics.free();renderer.dispose();renderer.forceContextLoss?.();scene.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose();}});if(renderer.domElement.parentNode===host)host.removeChild(renderer.domElement);canvasRef.current=null;};
+   return ()=>{renderRef.current=null;cancelAnimationFrame(frame);observer.disconnect();visibilityObserver?.disconnect();controls.removeEventListener('change',invalidate);renderer.domElement.removeEventListener('webglcontextlost',onContextLost);renderer.domElement.removeEventListener('webglcontextrestored',onContextRestored);controls.dispose();physics.free();renderer.dispose();renderer.forceContextLoss?.();scene.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose();}});if(renderer.domElement.parentNode===host)host.removeChild(renderer.domElement);canvasRef.current=null;};
  },[format,leadColor,friendColor,cameraStyle,environment,previewEnabled]);
  const play=async()=>{if(exportLock.current||generatingVoice||!scenes.length||!previewEnabled||graphicsError)return;if(playing){stop();return;}stop();const epoch=previewEpochRef.current;const snapshot=scenes;const ends=[];let duration=0;for(const item of snapshot){duration+=Number(item.duration);ends.push(duration);}const audio=voice&&audioUrl?new Audio(audioUrl):null;voiceAudioRef.current=audio;let previous=-1;const start=performance.now();playingRef.current=true;setPlaying(true);setStatus('Preview playing');try{if(audio)await audio.play();}catch(e){if(epoch===previewEpochRef.current){stop();setStatus('Audio playback failed: '+e.message);}return;}if(epoch!==previewEpochRef.current||!playingRef.current){audio?.pause();return;}const tick=()=>{if(epoch!==previewEpochRef.current||!playingRef.current)return;const t=audio?audio.currentTime:(performance.now()-start)/1000;if(t>=duration||audio?.ended){stop();setStatus('Preview complete');return;}const index=ends.findIndex(end=>t<end);if(index<0){stop();return;}masterTimeRef.current=t-(ends[index-1]||0);if(index!==previous){previous=index;activeRef.current=index;setActive(index);if(voice&&!audio)speak(snapshot[index].text);}timerRef.current=setTimeout(tick,16);};tick();};
- const [exportResolution,setExportResolution]=useState(1080),[exportFps,setExportFps]=useState(30),[exportFormat,setExportFormat]=useState('auto'),[exporting,setExporting]=useState(false),[exportProgress,setExportProgress]=useState(0);
- const exportLock=useRef(false),cancelExportRef=useRef(false);
+ const [exportResolution,setExportResolution]=useState(mobile?480:1080),[exportFps,setExportFps]=useState(mobile?24:30),[exportFormat,setExportFormat]=useState('auto'),[exporting,setExporting]=useState(false),[exportProgress,setExportProgress]=useState(0);
  const exportVideo=async()=>{
-   if(exportLock.current||generatingVoice)return;if(!previewEnabled||graphicsError){setStatus('Enable a working 3D preview before exporting.');return;}exportLock.current=true;cancelExportRef.current=false;setExporting(true);setExportProgress(0);
-   let cleanup=()=>{};
+   if(jobRef.current||!scenes.length||!renderRef.current)return;
+   const job=new AbortController();
+   jobRef.current=job;exportLock.current=true;
+   stop();setExporting(true);setExportProgress(1);
+   let timer,unlock,ctx,phase='Preparing export';
+   const watch=(message)=>{
+     phase=message;
+     clearTimeout(timer);
+     timer=setTimeout(()=>job.abort(new Error(phase+' stalled. Retry with Auto format.')),45000);
+   };
+   const background=()=>{if(document.hidden)job.abort(new Error('Export stopped when the tab was hidden. Keep this tab visible and retry.'));};
+   document.addEventListener('visibilitychange',background);
+   const aborted=new Promise((_,reject)=>job.signal.addEventListener('abort',()=>reject(job.signal.reason),{once:true}));
+   aborted.catch(()=>{});
    try{
-   setStatus(voice&&!audioUrl?'Preparing neural narration before recording…':'Preparing video recorder…');
-   const generated=voice&&!audioUrl?await generateAINarration():null;
-   if(cancelExportRef.current){setStatus('Export cancelled');return;}
-   if(voice&&!audioUrl&&!generated){return;}
-   const exportScenes=generated?.scenes||scenes,exportAudio=voice?(generated?.url||audioUrl):null;
-   const sourceCanvas=canvasRef.current;
-   if(!sourceCanvas||!sourceCanvas.captureStream||!window.MediaRecorder){setStatus('Video export is not supported in this browser');return;}
-   if(!scenes.length){setStatus('Generate at least one scene before exporting');return;}
-   stop();setStatus('Preparing video export…');activeRef.current=0;setActive(0);masterTimeRef.current=0;
-   const outputCanvas=document.createElement('canvas');
-   const mobile=/Android|iPhone|iPad/i.test(navigator.userAgent);const short=mobile?Math.min(exportResolution,480):exportResolution;outputCanvas.width=format==='16:9'?Math.round(short*16/9/2)*2:short;outputCanvas.height=format==='9:16'?Math.round(short*16/9/2)*2:short;
-   const ctx=outputCanvas.getContext('2d');
-   if(!ctx){setStatus('Could not prepare the export canvas');return;}
-   let drawFrame=0,lastComposite=-Infinity;
-   const drawComposite=(now=performance.now())=>{
-     drawFrame=requestAnimationFrame(drawComposite);
-     if(now-lastComposite<1000/exportFps-2)return;
-     lastComposite=now;
-     ctx.clearRect(0,0,outputCanvas.width,outputCanvas.height);
-     ctx.drawImage(sourceCanvas,0,0,outputCanvas.width,outputCanvas.height);
-     const caption=exportScenes[activeRef.current]?.captionOverride??exportScenes[activeRef.current]?.text??'';
-     if(captions&&caption){
-       const fontSize=Math.max(15,Math.round(outputCanvas.width*.038));
-       const lineHeight=fontSize*1.35;
-       const maxWidth=outputCanvas.width*.88;
-       ctx.font='600 '+fontSize+'px Arial, sans-serif';
-       const words=caption.split(/\s+/);const lines=[];let line='';
-       for(const word of words){
-         const candidate=line?line+' '+word:word;
-         if(ctx.measureText(candidate).width>maxWidth&&line){lines.push(line);line=word;}else line=candidate;
-       }
-       if(line)lines.push(line);
-       const visibleLines=lines.slice(0,3);
-       if(lines.length>3)visibleLines[2]=visibleLines[2].replace(/[.!?…]*$/,'')+'…';
-       const boxHeight=visibleLines.length*lineHeight+fontSize*1.15;
-       const boxY=outputCanvas.height-boxHeight-outputCanvas.height*.055;
-       ctx.fillStyle='rgba(0,0,0,.76)';
-       ctx.fillRect(outputCanvas.width*.045,boxY,outputCanvas.width*.91,boxHeight);
-       ctx.fillStyle='#ffffff';ctx.textAlign='center';ctx.textBaseline='middle';
-       visibleLines.forEach((text,index)=>ctx.fillText(text,outputCanvas.width/2,boxY+fontSize*.62+index*lineHeight,maxWidth));
+     setStatus('Preparing export…');
+     navigator.wakeLock?.request('screen').then(lock=>{
+       if(jobRef.current===job)unlock=lock;else lock.release().catch(()=>{});
+     }).catch(()=>{});
+     // Reserve audio playback in the click gesture for the legacy recorder path.
+     if(voice&&window.AudioContext&&(!window.VideoEncoder||!window.AudioEncoder)){
+       try{ctx=new AudioContext();ctx.resume().catch(()=>{});}catch{}
      }
-   };
-   drawComposite();
-   const stream=outputCanvas.captureStream(mobile?Math.min(exportFps,24):exportFps);
-   let muxer=null;
-   cleanup=()=>{clearTimeout(exportTimerRef.current);masterTimeRef.current=null;playingRef.current=false;cancelAnimationFrame(drawFrame);stream.getTracks().forEach(t=>t.stop());muxer?.terminate();setPlaying(false);exportLock.current=false;setExporting(false);};
-   const ends=[];let duration=0;for(const scene of exportScenes){duration+=Number(scene.duration);ends.push(duration);}
-   if(!Number.isFinite(duration)||duration<=0)throw new Error('Invalid scene duration');
-   const narrationBytes=exportAudio?new Uint8Array(await (await fetch(exportAudio)).arrayBuffer()):null;
-   const mimeTypes=['video/mp4;codecs=avc1.42E01E,mp4a.40.2','video/mp4','video/webm;codecs=vp9','video/webm;codecs=vp8','video/webm'];
-   const supportedMime=mimeTypes.find(type=>(exportFormat==='auto'||type.includes(exportFormat))&&MediaRecorder.isTypeSupported(type));if(!supportedMime)throw new Error('Selected video format is not supported by this browser. Choose Auto or WebM.');
-   const recorder=supportedMime?new MediaRecorder(stream,{mimeType:supportedMime,videoBitsPerSecond:Math.round(outputCanvas.width*outputCanvas.height*exportFps*.14),audioBitsPerSecond:128000}):new MediaRecorder(stream);
-   const outputType=recorder.mimeType||supportedMime||'video/webm';
-   chunksRef.current=[];recorderRef.current=recorder;
-   recorder.ondataavailable=e=>{if(e.data.size)chunksRef.current.push(e.data);};
-   recorder.onstop=async()=>{
-     playingRef.current=false;setPlaying(false);cancelAnimationFrame(drawFrame);clearTimeout(exportTimerRef.current);stream.getTracks().forEach(t=>t.stop());
-     try{
-       if(cancelExportRef.current){setStatus('Export cancelled');return;}
-       let blob=new Blob(chunksRef.current,{type:outputType});
-       const extension=outputType.includes('mp4')?'mp4':'webm';
-       if(narrationBytes){
-         setStatus('Loading audio/video merger…');setExportProgress(82);
-         const [{FFmpeg},{toBlobURL}]=await Promise.all([import('@ffmpeg/ffmpeg'),import('@ffmpeg/util')]);
-         if(cancelExportRef.current)return;
-         muxer=new FFmpeg();
-         const base='https://cdn.jsdelivr.net/npm/@ffmpeg/core@0.12.10/dist/esm';
-         const coreURL=await toBlobURL(base+'/ffmpeg-core.js','text/javascript');
-         const wasmURL=await toBlobURL(base+'/ffmpeg-core.wasm','application/wasm');
-         try{await muxer.load({coreURL,wasmURL});}finally{URL.revokeObjectURL(coreURL);URL.revokeObjectURL(wasmURL);}
-         if(cancelExportRef.current)return;
-         setStatus('Combining original narration with rendered video…');setExportProgress(88);
-         await muxer.writeFile('silent.'+extension,new Uint8Array(await blob.arrayBuffer()));
-         await muxer.writeFile('narration.wav',narrationBytes);
-         const args=['-i','silent.'+extension,'-i','narration.wav','-map','0:v:0','-map','1:a:0','-c:v','copy','-c:a',extension==='mp4'?'aac':'libopus','-b:a','128k','-t',String(duration)];
-         if(extension==='mp4')args.push('-movflags','+faststart');
-         const code=await muxer.exec([...args,'final.'+extension]);
-         if(code!==0)throw new Error('Audio/video merge failed ('+code+')');
-         const bytes=await muxer.readFile('final.'+extension);
-         if(typeof bytes==='string'||!bytes.length)throw new Error('Merged video is empty');
-         blob=new Blob([bytes],{type:extension==='mp4'?'video/mp4':'video/webm'});
-       }
-       if(cancelExportRef.current){setStatus('Export cancelled');return;}
-       const url=URL.createObjectURL(blob);const link=document.createElement('a');link.href=url;link.download='frameforge-video.'+extension;document.body.appendChild(link);link.click();link.remove();setTimeout(()=>URL.revokeObjectURL(url),300000);
-       setExportProgress(100);setStatus('Export complete: '+outputCanvas.width+'×'+outputCanvas.height+' · '+extension.toUpperCase()+(narrationBytes?' · narration merged':''));
-     }catch(error){setStatus(cancelExportRef.current?'Export cancelled':'Post-production failed: '+(error?.message||error));}
-     finally{cleanup();}
-   };
-   recorder.onerror=()=>{cleanup();setStatus('Export failed. Try a shorter video or another browser.');};
-   if(cancelExportRef.current){cleanup();return;}
-   playingRef.current=true;setPlaying(true);await new Promise(resolve=>{const timer=setTimeout(resolve,500);requestAnimationFrame(()=>requestAnimationFrame(()=>{clearTimeout(timer);resolve();}));});
-   if(cancelExportRef.current){cleanup();return;}
-   setStatus('Rendering silent video…');setExportProgress(1);recorder.start(1000);const started=performance.now();
-   const deadline=setTimeout(()=>{if(recorder.state==='recording')recorder.stop();},Math.ceil(duration*1000)+750);
-   recorder.addEventListener('stop',()=>clearTimeout(deadline),{once:true});
-   let previous=-1;
-   const advance=()=>{
-     if(recorder.state==='inactive')return;
-     if(cancelExportRef.current){recorder.stop();return;}
-     const wallElapsed=(performance.now()-started)/1000;
-     const elapsed=wallElapsed;
-     if(elapsed>=duration){recorder.stop();return;}
-     const index=ends.findIndex(end=>elapsed<end);
-     if(index!==previous){previous=index;activeRef.current=index;setActive(index);}
-     masterTimeRef.current=elapsed-(ends[index-1]||0);
-     setExportProgress(Math.max(1,Math.min(80,Math.floor(elapsed/duration*80))));
-     exportTimerRef.current=setTimeout(advance,Math.max(10,1000/exportFps));
-   };advance();
-   }catch(error){if(recorderRef.current?.state==='recording'){cancelExportRef.current=true;recorderRef.current.stop();}cleanup();setStatus(error?.message||'Export failed');}
-   finally{if(recorderRef.current?.state!=='recording'&&!playingRef.current){exportLock.current=false;setExporting(false);}}
+     const generated=voice&&!audioUrl?await generateAINarration(job):null;
+     job.signal.throwIfAborted();
+     const timeline=generated?.scenes||scenes;
+     const sound=voice?(generated?.url||audioUrl):null;
+     const data=analyzeScenes(timeline);
+     timelineScenesRef.current=timeline;storyPlanRef.current=data.plan;
+     sceneActionsRef.current=data.actions;sceneExpressionsRef.current=data.expressions;sceneBlankFaceRef.current=data.blankFaces;
+     watch('Preparing encoder');setStatus('Preparing video encoder…');setExportProgress(26);
+     const {encode}=await Promise.race([import('./encode.js'),aborted]);
+     const source=canvasRef.current;
+     let lastPercent=26;
+     const render=(index,time,local,dt)=>{
+       job.signal.throwIfAborted();
+       if(!renderRef.current||source!==canvasRef.current)throw new Error('Preview changed. Retry export.');
+       activeRef.current=index;masterTimeRef.current=local;playingRef.current=true;
+       renderRef.current({time,dt,voiced:!!sound});
+     };
+     const progress=(percent,message)=>{
+       if(job.signal.aborted)return;
+       watch(message);
+       if(percent!==lastPercent){lastPercent=percent;setExportProgress(percent);setStatus(message);}
+     };
+     const file=await Promise.race([encode({timeline,sound,source,render,progress,signal:job.signal,
+       format,captions,short:exportResolution,fps:exportFps,container:exportFormat,ctx}),aborted]);
+     job.signal.throwIfAborted();
+     if(!file.blob.size)throw new Error('The encoder returned an empty video.');
+     const url=URL.createObjectURL(file.blob),name='frameforge-video.'+file.extension;
+     setDownload({url,name});setExportProgress(100);
+     setStatus('Video ready · '+file.width+'×'+file.height+' · '+file.extension.toUpperCase()+'. Tap Save last video if the download did not start.');
+     const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
+   }catch(error){
+     if(!job.signal.aborted)job.abort(error);
+     setStatus('Export stopped. '+(job.signal.reason?.message||error?.message||String(error)));
+   }finally{
+     clearTimeout(timer);document.removeEventListener('visibilitychange',background);
+     unlock?.release().catch(()=>{});ctx?.close().catch(()=>{});
+     activeRef.current=active;playingRef.current=false;masterTimeRef.current=null;
+     setPlaying(false);exportLock.current=false;jobRef.current=null;setExporting(false);
+   }
  };
-
  const voices=typeof speechSynthesis!=='undefined'?speechSynthesis.getVoices():[];
  return <div className="app">
-  <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">V5.0.2</span></div><div className="top-actions"><span className="saved"><span className="dot"/> Local autosave</span><button className="icon-btn" title="Settings"><Settings2 size={18}/></button><button className="avatar">F</button></div></header>
+  <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">V5.0.3</span></div><div className="top-actions"><span className="saved"><span className="dot"/> Local autosave</span><button className="icon-btn" title="Settings"><Settings2 size={18}/></button><button className="avatar">F</button></div></header>
   <main className="shell">
    <aside className="sidebar"><div className="side-label">WORKSPACE</div><button className="side-item active"><Film size={17}/> Video studio</button><button className="side-item" onClick={()=>resetProject(starter,splitScript(starter),'Sample project loaded')}><RotateCcw size={17}/> New project</button><div className="side-bottom"><div className="free-card"><Sparkles size={17}/><b>Free studio</b><p>Create story videos with tools already in your browser.</p><span>NO API KEY REQUIRED</span></div><div className="profile"><div className="avatar">F</div><div><b>My workspace</b><small>Local project</small></div><ChevronDown size={16}/></div></div></aside>
    <section className="content"><div className="page-head"><div><div className="eyebrow">VIDEO WORKSPACE / NEW PROJECT</div><h1>Create your story video</h1><p>Turn a Roblox story into scenes, narration and captions.</p></div><div className="head-actions"><button className="btn secondary" onClick={()=>resetProject('',[],'New project started')}><Plus size={16}/> New</button><button className="btn primary" onClick={rebuild}><WandSparkles size={16}/> Generate scenes</button></div></div>
@@ -847,7 +787,7 @@ function App(){
        {scenes.length===0?<div className="empty">Your scenes will appear here after you generate them.</div>:<div className="scene-list">{scenes.map((s,i)=><div className={`scene-row ${active===i?'selected':''}`} key={s.id} onClick={()=>selectScene(i)}><div className="scene-thumb" style={{background:`linear-gradient(145deg,${s.color}66,#151a2a)`}}><span>{String(i+1).padStart(2,'0')}</span><div className="mini-avatar"/></div><div className="scene-info"><b>{s.title}</b><input value={s.text} onChange={e=>editScene(s.id,{text:e.target.value})} onClick={e=>e.stopPropagation()}/><div className="scene-edit-grid"><label>ACTION<select value={s.action||"auto"} onChange={e=>editScene(s.id,{action:e.target.value})} onClick={e=>e.stopPropagation()}><option value="auto">Auto detect</option><option value="idle">Idle</option><option value="walk">Walk</option><option value="run">Run</option><option value="approach">Approach</option><option value="talk">Talk</option><option value="look">Look</option><option value="lead-turn">Lead turns</option><option value="other-turn">Friend turns</option><option value="appear-behind">Appear behind</option></select></label><label>FACE<select value={s.expression||"auto"} onChange={e=>editScene(s.id,{expression:e.target.value})} onClick={e=>e.stopPropagation()}><option value="auto">Auto face</option><option value="neutral">Neutral</option><option value="happy">Happy</option><option value="sad">Sad</option><option value="scared">Scared</option><option value="surprised">Surprised</option><option value="angry">Angry</option></select></label><label>ROLE<select value={s.speaker||"narrator"} onChange={e=>editScene(s.id,{speaker:e.target.value})} onClick={e=>e.stopPropagation()}><option value="narrator">Narrator</option><option value="lead">Lead</option><option value="friend">Friend</option></select></label><label className="scene-duration">SEC<input type="number" min="2" max="15" value={s.duration} onChange={e=>editScene(s.id,{duration:Math.max(2,Math.min(15,Number(e.target.value)||2))})} onClick={e=>e.stopPropagation()}/></label></div></div><div className="scene-row-actions"><button className="tiny-icon" title="Move scene up" disabled={i===0} onClick={e=>{e.stopPropagation();changeScenes(old=>{const next=[...old];[next[i-1],next[i]]=[next[i],next[i-1]];return next;},{timingChanged:true,nextActive:i-1})}}><ChevronUp size={14}/></button><button className="tiny-icon" title="Move scene down" disabled={i===scenes.length-1} onClick={e=>{e.stopPropagation();changeScenes(old=>{const next=[...old];[next[i],next[i+1]]=[next[i+1],next[i]];return next;},{timingChanged:true,nextActive:i+1})}}><ChevronDown size={14}/></button><button className="tiny-icon" title="Delete scene" onClick={e=>{e.stopPropagation();changeScenes(old=>old.filter(x=>x.id!==s.id),{timingChanged:true,nextActive:Math.max(0,Math.min(active,scenes.length-2))})}}><Trash2 size={14}/></button></div></div>)}</div>}
       </div>
      </div>
-     <div className="right-col"><div className="panel preview-panel"><div className="panel-head"><div className="panel-title"><span className="step">3</span><div><b>Video preview</b><small>{previewEnabled?'Live scene preview':'Editor mode'}</small></div></div><div className="preview-selects"><button type="button" className="text-btn" disabled={exporting} onClick={()=>{if(exportLock.current)return;if(playingRef.current)stop();setGraphicsError('');setPreviewEnabled(v=>!v);setStatus(previewEnabled?'3D paused · scene editing is available':'Starting the 3D preview…');}}>{previewEnabled?'Pause 3D':'Enable 3D'}</button><select aria-label="Camera framing" value={cameraStyle} onChange={e=>setCameraStyle(e.target.value)}><option value="cinematic">Cinematic</option><option value="wide">Wide shot</option><option value="close">Close-up</option></select><select aria-label="Environment lighting" value={environment} onChange={e=>setEnvironment(e.target.value)}><option value="day">Day</option><option value="sunset">Sunset</option><option value="night">Night</option></select><select aria-label="Video format" value={format} onChange={e=>setFormat(e.target.value)}><option>9:16</option><option>16:9</option><option>1:1</option></select></div></div>{previewEnabled?<div className="preview-stage" style={{aspectRatio:`${ratio[0]}/${ratio[1]}`}}><div ref={viewportRef} className="town-viewport"/>{graphicsError&&<div role="status" style={{position:'absolute',inset:0,zIndex:2,display:'grid',alignContent:'center',padding:16,background:'#111521',color:'#dce0f3',textAlign:'center',fontSize:12}}>{graphicsError}</div>}{!graphicsError&&captions&&current&&<div className="town-caption">{current.captionOverride??current.text}</div>}<div className="preview-overlay"><span className="live-dot"/> PREVIEW</div>{!graphicsError&&<button className="play-float" onClick={play}>{playing?<Pause size={19}/>:<Play size={19} fill="currentColor"/>}</button>}</div>:<div className="empty">3D rendering paused. You can edit scenes and generate narration. Enable 3D before playing or exporting.</div>}<div className="timeline"><div className="timeline-top"><span>SCENE {String(active+1).padStart(2,'0')} / {String(scenes.length).padStart(2,'0')}</span><span>{current?.duration||0}.0s · {current?.action&&current.action!=='auto'?current.action:'auto action'}</span></div><div className="track">{scenes.map((s,i)=><button key={s.id} title={`${s.title} · ${s.duration}s · ${s.action||"auto"}`} onClick={()=>selectScene(i)} className={i===active?'active':''} style={{flex:s.duration,background:i===active?'#7785ff':s.color}}/>)}</div><div className="timeline-lanes" style={{display:'grid',gap:8}}>
+     <div className="right-col"><div className="panel preview-panel"><div className="panel-head"><div className="panel-title"><span className="step">3</span><div><b>Video preview</b><small>{previewEnabled?'Live scene preview':'Editor mode'}</small></div></div><div className="preview-selects"><button type="button" className="text-btn" disabled={exporting} onClick={()=>{if(exportLock.current)return;if(playingRef.current)stop();setGraphicsError('');setPreviewEnabled(v=>!v);setStatus(previewEnabled?'3D paused · scene editing is available':'Starting the 3D preview…');}}>{previewEnabled?'Pause 3D':'Enable 3D'}</button><select aria-label="Camera framing" value={cameraStyle} disabled={exporting} onChange={e=>setCameraStyle(e.target.value)}><option value="cinematic">Cinematic</option><option value="wide">Wide shot</option><option value="close">Close-up</option></select><select aria-label="Environment lighting" value={environment} disabled={exporting} onChange={e=>setEnvironment(e.target.value)}><option value="day">Day</option><option value="sunset">Sunset</option><option value="night">Night</option></select><select aria-label="Video format" value={format} disabled={exporting} onChange={e=>setFormat(e.target.value)}><option>9:16</option><option>16:9</option><option>1:1</option></select></div></div>{previewEnabled?<div className="preview-stage" style={{aspectRatio:`${ratio[0]}/${ratio[1]}`}}><div ref={viewportRef} className="town-viewport"/>{graphicsError&&<div role="status" style={{position:'absolute',inset:0,zIndex:2,display:'grid',alignContent:'center',padding:16,background:'#111521',color:'#dce0f3',textAlign:'center',fontSize:12}}>{graphicsError}</div>}{!graphicsError&&captions&&current&&<div className="town-caption">{current.captionOverride??current.text}</div>}<div className="preview-overlay"><span className="live-dot"/> PREVIEW</div>{!graphicsError&&<button className="play-float" onClick={play}>{playing?<Pause size={19}/>:<Play size={19} fill="currentColor"/>}</button>}</div>:<div className="empty">3D rendering paused. You can edit scenes and generate narration. Enable 3D before playing or exporting.</div>}<div className="timeline"><div className="timeline-top"><span>SCENE {String(active+1).padStart(2,'0')} / {String(scenes.length).padStart(2,'0')}</span><span>{current?.duration||0}.0s · {current?.action&&current.action!=='auto'?current.action:'auto action'}</span></div><div className="track">{scenes.map((s,i)=><button key={s.id} title={`${s.title} · ${s.duration}s · ${s.action||"auto"}`} onClick={()=>selectScene(i)} className={i===active?'active':''} style={{flex:s.duration,background:i===active?'#7785ff':s.color}}/>)}</div><div className="timeline-lanes" style={{display:'grid',gap:8}}>
  {[
  ['ACTOR','actorOverride',[['','Automatic'],['lead','Blue'],['other','Red'],['extra0','Green'],['extra1','Yellow'],['extra2','Purple']]],
  ['ACTION','action',['auto','idle','walk','run','approach','talk','look','eat','kick','pass','dribble','shoot','bounce'].map(v=>[v,v])],
@@ -858,7 +798,7 @@ function App(){
  <label style={{display:'grid',gap:4}}><b>CAPTION</b><textarea aria-label="Scene caption" value={current?.captionOverride??current?.text??''} onChange={e=>{const value=e.target.value;if(current)editScene(current.id,{captionOverride:value});}}/></label>
  <label style={{display:'grid',gap:4}}><b>DURATION (seconds)</b><input type="number" min=".5" max="120" step=".1" value={current?.duration||3} onChange={e=>{const value=Number(e.target.value);if(current&&value>=.5&&value<=120)editScene(current.id,{duration:value});}}/></label>
  <div><b>AUDIO</b><span>{audioTrack?.name||'Generated on export'}</span></div>
- </div><div className="timeline-help">Select a clip to edit it · reorder scenes with ↑ ↓ · adjust each clip’s duration and action</div></div><div className="render-settings"><div className="setting-row"><div className="setting-icon"><Mic2 size={16}/></div><div className="setting-copy"><b>Voice preview</b><small>Browser speech only; upload a voiceover below to include it in exports</small></div><label className="switch"><input type="checkbox" checked={voice} onChange={e=>setVoice(e.target.checked)}/><span/></label></div><div className="setting-row"><div className="setting-icon"><Captions size={16}/></div><div className="setting-copy"><b>Subtitles</b><small>On-screen script captions</small></div><label className="switch"><input type="checkbox" checked={captions} onChange={e=>setCaptions(e.target.checked)}/><span/></label></div><div className="voice-select"><label>VOICE</label><select value={voiceName} onChange={e=>setVoiceName(e.target.value)}><option>Default voice</option>{voices.map(v=><option key={v.name}>{v.name}</option>)}</select><label>SPEED</label><select value={rate} onChange={e=>setRate(Number(e.target.value))}><option value="0.8">0.8×</option><option value="1">1×</option><option value="1.15">1.15×</option><option value="1.3">1.3×</option></select></div><div className="studio-controls"><div className="outfit-row"><label>LEAD OUTFIT</label><select value={leadColor} onChange={e=>setLeadColor(e.target.value)}><option value="#2878d0">Blue</option><option value="#6d55c7">Purple</option><option value="#29976d">Green</option><option value="#d07835">Orange</option><option value="#333b4c">Black</option></select><label>FRIEND</label><select value={friendColor} onChange={e=>setFriendColor(e.target.value)}><option value="#bd4e56">Red</option><option value="#2878d0">Blue</option><option value="#6d55c7">Purple</option><option value="#29976d">Green</option><option value="#333b4c">Black</option></select></div><div className="audio-row"><label>VOICEOVER / MUSIC TRACK</label><button className="btn secondary" type="button" disabled={exporting||generatingVoice||!scenes.length} onClick={generateAINarration}><Mic2 size={15}/>{generatingVoice?'Generating AI voice…':'Generate AI narration'}</button><input type="file" accept="audio/*" onChange={e=>{const file=e.target.files?.[0];if(file){if(audioUrl)URL.revokeObjectURL(audioUrl);setAudioTrack(file);setAudioUrl(URL.createObjectURL(file));setStatus('Audio track ready for export')}}}/>{audioUrl&&audioTrack&&<div style={{display:'grid',gap:8,margin:'8px 0'}}><audio controls preload="metadata" src={audioUrl} style={{width:'100%'}}/><a className="btn secondary" href={audioUrl} download={audioTrack instanceof File?audioTrack.name:'frameforge-narration.wav'}>{audioTrack instanceof File?'Download original audio':'Download Narration (.wav)'}</a><small>Original audio before video encoding. Test with the preview stopped.</small></div>}{audioTrack&&<div className="audio-file"><span>{audioTrack.name}</span><button className="text-btn" onClick={()=>{if(audioUrl)URL.revokeObjectURL(audioUrl);setAudioTrack(null);setAudioUrl('');setStatus('Uploaded audio removed')}}>Remove</button></div>}<small>Uploaded audio is mixed into exports when supported. Audio files are session-only.</small></div></div></div><div style={{display:"flex",gap:8,flexWrap:"wrap",margin:"12px 0"}}><label>Resolution <select disabled={exporting} value={exportResolution} onChange={e=>setExportResolution(Number(e.target.value))}><option value={480}>480p</option><option value={720}>720p</option><option value={1080}>1080p</option></select></label><label>FPS <select disabled={exporting} value={exportFps} onChange={e=>setExportFps(Number(e.target.value))}><option>24</option><option>30</option><option>60</option></select></label><label>Format <select disabled={exporting} value={exportFormat} onChange={e=>setExportFormat(e.target.value)}><option value="auto">Auto</option><option value="mp4">MP4</option><option value="webm">WebM</option></select></label></div>{exporting&&<div><progress max="100" value={exportProgress}/><span> {exportProgress}% </span><button onClick={()=>{cancelExportRef.current=true;}}>Cancel</button></div>}<button className="btn export" disabled={exporting||generatingVoice||!previewEnabled||!!graphicsError} onClick={exportVideo}><Download size={17}/> Export video <span>MP4 / WEBM</span></button><div className="status"><span className="dot"/> {status}</div></div></div>
+ </div><div className="timeline-help">Select a clip to edit it · reorder scenes with ↑ ↓ · adjust each clip’s duration and action</div></div><div className="render-settings"><div className="setting-row"><div className="setting-icon"><Mic2 size={16}/></div><div className="setting-copy"><b>Narration</b><small>Use generated narration or uploaded audio in the exported video</small></div><label className="switch"><input type="checkbox" checked={voice} disabled={exporting} onChange={e=>setVoice(e.target.checked)}/><span/></label></div><div className="setting-row"><div className="setting-icon"><Captions size={16}/></div><div className="setting-copy"><b>Subtitles</b><small>On-screen script captions</small></div><label className="switch"><input type="checkbox" checked={captions} disabled={exporting} onChange={e=>setCaptions(e.target.checked)}/><span/></label></div><div className="voice-select"><label>VOICE</label><select value={voiceName} onChange={e=>setVoiceName(e.target.value)}><option>Default voice</option>{voices.map(v=><option key={v.name}>{v.name}</option>)}</select><label>SPEED</label><select value={rate} onChange={e=>setRate(Number(e.target.value))}><option value="0.8">0.8×</option><option value="1">1×</option><option value="1.15">1.15×</option><option value="1.3">1.3×</option></select></div><div className="studio-controls"><div className="outfit-row"><label>LEAD OUTFIT</label><select value={leadColor} disabled={exporting} onChange={e=>setLeadColor(e.target.value)}><option value="#2878d0">Blue</option><option value="#6d55c7">Purple</option><option value="#29976d">Green</option><option value="#d07835">Orange</option><option value="#333b4c">Black</option></select><label>FRIEND</label><select value={friendColor} disabled={exporting} onChange={e=>setFriendColor(e.target.value)}><option value="#bd4e56">Red</option><option value="#2878d0">Blue</option><option value="#6d55c7">Purple</option><option value="#29976d">Green</option><option value="#333b4c">Black</option></select></div><div className="audio-row"><label>VOICEOVER / MUSIC TRACK</label><button className="btn secondary" type="button" disabled={exporting||generatingVoice||!scenes.length} onClick={()=>generateAINarration()}><Mic2 size={15}/>{generatingVoice?'Generating AI voice…':'Generate AI narration'}</button><input type="file" disabled={exporting||generatingVoice} accept="audio/*" onChange={e=>{const file=e.target.files?.[0];if(file){voiceEnvelopeRef.current=null;if(audioUrl)URL.revokeObjectURL(audioUrl);setAudioTrack(file);setAudioUrl(URL.createObjectURL(file));setStatus('Audio track ready for export')}}}/>{audioUrl&&audioTrack&&<div style={{display:'grid',gap:8,margin:'8px 0'}}><audio controls preload="metadata" src={audioUrl} style={{width:'100%'}}/><a className="btn secondary" href={audioUrl} download={audioTrack instanceof File?audioTrack.name:'frameforge-narration.wav'}>{audioTrack instanceof File?'Download original audio':'Download Narration (.wav)'}</a><small>Original audio before video encoding. Test with the preview stopped.</small></div>}{audioTrack&&<div className="audio-file"><span>{audioTrack.name}</span><button className="text-btn" disabled={exporting||generatingVoice} onClick={()=>{clearAudio();setStatus('Uploaded audio removed')}}>Remove</button></div>}<small>Uploaded audio is mixed into exports when supported. Audio files are session-only.</small></div></div></div><div style={{display:"flex",gap:8,flexWrap:"wrap",margin:"12px 0"}}><label>Resolution <select disabled={exporting} value={exportResolution} onChange={e=>setExportResolution(Number(e.target.value))}><option value={480}>480p</option>{!mobile&&<><option value={720}>720p</option><option value={1080}>1080p</option></>}</select></label><label>FPS <select disabled={exporting} value={exportFps} onChange={e=>setExportFps(Number(e.target.value))}><option>24</option>{!mobile&&<><option>30</option><option>60</option></>}</select></label><label>Format <select disabled={exporting} value={exportFormat} onChange={e=>setExportFormat(e.target.value)}><option value="auto">Auto</option><option value="mp4">MP4</option><option value="webm">WebM</option></select></label></div>{exporting&&<div><div style={{fontSize:12,marginBottom:5}}>Keep this tab visible until the video is ready.</div><progress max="100" value={exportProgress}/><span> {exportProgress}% </span></div>}{(exporting||generatingVoice)&&<button className="btn secondary" onClick={cancelJob}>Cancel</button>}<button className="btn export" disabled={exporting||generatingVoice||!scenes.length||!previewEnabled||!!graphicsError} onClick={exportVideo}><Download size={17}/> Export video <span>MP4 / WEBM</span></button>{download&&<a className="btn secondary" href={download.url} download={download.name}>Save last video · {download.name.split('.').pop().toUpperCase()}</a>}<div className="status" role="status" style={{fontSize:12}}><span className="dot"/> {status}</div></div></div>
     </div>
     <div className="notice"><Sparkles size={16}/><div><b>Free-first workflow</b><p>Camera shots now vary by scene. Exported subtitles are burned into the video, and an uploaded voiceover or music track can be mixed in when your browser supports audio capture. MP4 is used only when supported; otherwise FrameForge exports WebM. Browser speech playback remains preview-only.</p></div></div>
    </section>
@@ -866,3 +806,4 @@ function App(){
  </div>
 }
 createRoot(document.getElementById('root')).render(<App/>);
+

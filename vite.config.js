@@ -13,4 +13,4 @@ function localOnnx(){
   }
  }};
 }
-export default defineConfig({plugins:[react(),localOnnx()]});
+export default defineConfig({worker:{format:'es'},plugins:[react(),localOnnx()]});
