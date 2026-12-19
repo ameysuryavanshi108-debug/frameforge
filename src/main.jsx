@@ -7,6 +7,10 @@ import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
 import {createRoot} from 'react-dom/client';
 import {WandSparkles, Film, Mic2, Captions, Download, Play, Pause, Plus, Trash2, ChevronDown, ChevronUp, Clapperboard, Settings2, Sparkles, Volume2, RotateCcw, Check, Upload, Menu} from 'lucide-react';
 import './style.css';
+import {parse,resolveActions,compile,sampleCast,poseRig,ballPath,actions,ids,names,sports} from './motion.js';
+const choices=actions.map(a=>[a,a.replace('-',' ')]);
+const castOptions=ids.map((id,i)=>[id,names[i]]);
+
 
 const starter = `I was playing Brookhaven at 2 AM when I saw a little noob standing alone outside my house.
 He had no username.
@@ -20,43 +24,13 @@ function splitScript(s) {
   const chunks = s.replace(/\r/g,'').split(/(?<=[.!?])\s+|\n+/).map(x=>x.trim()).filter(Boolean);
   return chunks.map((text,i)=>({id:crypto.randomUUID(),text, duration:Math.max(3,Math.min(7,Math.ceil(text.split(/\s+/).length/3.1))), color:palette[i%palette.length], title:`Scene ${i+1}`, action:'auto', expression:'auto', speaker:'narrator'}));
 }
-function classifyActionSequence(text,duration=4){
- const t=text.toLowerCase();
- const found=[];
- const add=(re,action)=>{let m;const rx=new RegExp(re.source,re.flags.includes('g')?re.flags:re.flags+'g');while((m=rx.exec(t))!==null){found.push({at:m.index,action,actor:/\b(?:he|she|they|the noob|the friend)\b/i.test(t.slice(Math.max(0,t.lastIndexOf('.',m.index)+1),m.index+ m[0].length).split(/\b(?:and|but|then)\b/).pop())?'other':'lead'});if(!m[0].length)rx.lastIndex++;}};
- add(/\b(?:already )?standing behind (?:me|him|her|them)\b/g,'appear-behind');
- add(/\b(?:i )?(?:looked back|turned around|turned back)\b/g,'lead-turn');
- add(/\b(?:he|the noob) (?:slowly )?turned (?:toward|to face) me\b/g,'other-turn');
- add(/\b(?:walked|walking) (?:up|toward)\b|\bapproached\b|\bcame closer\b|\bmoved closer\b/g,'approach');
- add(/\b(?:ran|running|run|chased|chasing|fled|escaped)\b/g,'run');
- add(/\b(?:walked|walking|walk|stepped|went)(?!\s+(?:up|toward))\b/g,'walk');
- add(/\b(?:asked|said|shouted|yelled|whispered|called|replied)\b/g,'talk');
- add(/\b(?:looked at|stared at|watched|saw|noticed)\b/g,'look');
- add(/\b(?:appeared|showed up)\b/g,'appear');
- for(const e of found){if(e.action==='other-turn'||e.action==='appear-behind')e.actor='other';if(e.action==='lead-turn')e.actor='lead';if(e.action==='appear'&&/\b(?:message|notification|warning)\b/.test(t))e.action='screen-message';}
- add(/\b(?:eat|eats|ate|eating|bites|bit|holding|holds|held)\b/g,'eat');
- add(/\b(?:kick|kicks|kicked|kicking)\b/g,'kick');
- add(/\b(?:pass|passes|passed|passing)\b/g,'pass');
- add(/\b(?:dribble|dribbles|dribbled|dribbling)\b/g,'dribble');
- add(/\b(?:shoot|shoots|shot|shooting)\b/g,'shoot');
- add(/\b(?:bounce|bounces|bounced|bouncing)\b/g,'bounce');
- for(const e of found){const prefix=t.slice(0,e.at);const matches=[...prefix.matchAll(/\b(blue|red|green|yellow|purple)(?: character| friend)?\b/g)];const last=matches.at(-1);if(last&&!/\b(?:i|he|she|they)\b/.test(prefix.slice(last.index+last[0].length)))e.actor=({blue:'lead',red:'other',green:'extra0',yellow:'extra1',purple:'extra2'})[last[1]];}
- found.sort((a,b)=>a.at-b.at);
- const unique=[];
- for(const item of found){if(!unique.length||unique[unique.length-1].action!==item.action||unique[unique.length-1].actor!==item.actor)unique.push(item);}
- if(!unique.length)return [{action:'idle',start:0,end:duration}];
- const weight={approach:1.8,walk:1.8,run:1.6,talk:1.25,'other-turn':1,'lead-turn':1,turn:1,look:.9,appear:1,'appear-behind':1.2};
- const totalWeight=unique.reduce((sum,item)=>sum+(weight[item.action]||1),0);
- let cursor=0;
- return unique.map(item=>{const span=duration*(weight[item.action]||1)/totalWeight;const event={action:item.action,actor:item.actor,start:cursor,end:cursor+span};cursor+=span;return event;});
-}
 function classifyExpression(text){const t=text.toLowerCase();if(['terrified','scared','afraid','fear','panic','horror','scream','do not let him','ran away','chased','behind me'].some(x=>t.includes(x)))return 'scared';if(['surprise','surprised','shock','shocked','astonished','stunned','wide-eyed','suddenly','gasp','blank face','completely blank','could not believe','couldn\'t believe','no username','appeared'].some(x=>t.includes(x)))return 'surprised';if(['angry','furious','mad','annoyed','rage'].some(x=>t.includes(x)))return 'angry';if(['happy','smiled','laugh','excited','joy'].some(x=>t.includes(x)))return 'happy';if(['sad','cry','upset','disappointed'].some(x=>t.includes(x)))return 'sad';return 'neutral';}
 function planStory(scenes,analyses){
  let location='road',lighting=null,extras=0,ballType='football';
  return scenes.map((scene,i)=>{
  const t=scene.text.toLowerCase();
  const previous=location;
- if(/\b(?:green|yellow|purple) (?:character|friend)\b/.test(t))extras=3;
+
  if(/\bbasketball\b/.test(t))ballType='basketball';else if(/\b(?:football|soccer)\b/.test(t))ballType='football';
  if(/\b(?:five friends|four friends|three friends|group of friends|crowd|classmates|teammates)\b/.test(t))extras=3;
  else if(/\b(?:another friend|third character|third friend)\b/.test(t))extras=Math.max(extras,1);
@@ -85,16 +59,29 @@ function analyzeScenes(scenes){
   let result=sceneAnalysisCache.get(item);
   if(!result){
    const text=item.text.toLowerCase();
-   result={events:classifyActionSequence(item.text,item.duration),expression:classifyExpression(item.text),
+   result={events:parse(item.text,item.duration),expression:classifyExpression(item.text),
     blank:['completely blank','blank face','no face','faceless','without a face'].some(phrase=>text.includes(phrase))};
    sceneAnalysisCache.set(item,result);
   }
   return result;
  });
  let blankFaceEstablished=false;
+ const plan=planStory(scenes,analyses);
+ const actions=scenes.map((item,i)=>resolveActions(item,analyses[i].events));
+ let ballType='football';
+ plan.forEach((p,i)=>{
+   if(/basketball/i.test(scenes[i].text)||actions[i].some(e=>['shoot','bounce'].includes(e.action)))ballType='basketball';
+   else if(/football|soccer/i.test(scenes[i].text)||actions[i].some(e=>e.action==='kick'))ballType='football';
+   p.ballType=ballType;
+   p.named=!!scenes[i].actorOverride||/\b(blue|red|green|yellow|purple)\b/i.test(scenes[i].text);
+
+   if(!scenes[i].locationOverride&&actions[i].some(e=>sports.has(e.action)))p.location='sports';
+ });
+ let offset=0;
+ const sequences=compile(plan,actions);
+ sequences.forEach((sequence,i)=>{sequence.offset=offset;offset+=Number(scenes[i].duration);});
  return {
-  plan:planStory(scenes,analyses),
-  actions:scenes.map((item,i)=>item.action&&item.action!=='auto'?[{action:item.action,actor:item.actorOverride||'lead',start:0,end:item.duration}]:analyses[i].events.map(e=>({...e,actor:item.actorOverride||e.actor}))),
+  plan,actions:sequences,
   expressions:scenes.map((item,i)=>item.expression&&item.expression!=='auto'?item.expression:analyses[i].expression),
   blankFaces:analyses.map(item=>{blankFaceEstablished=blankFaceEstablished||item.blank;return blankFaceEstablished;})
  };
@@ -237,7 +224,7 @@ function App(){
    controls.enableDamping=true;
    controls.dampingFactor=.06;
    controls.maxPolarAngle=Math.PI*.48;
-   controls.minDistance=12;
+   controls.minDistance=2.8;
    controls.maxDistance=105;
    const nightMode=environment==='night',sunsetMode=environment==='sunset';
    const ambient=new THREE.HemisphereLight(nightMode?0x7187b9:sunsetMode?0xffd3a0:0xe8f5ff,nightMode?0x263044:0x65734b,nightMode?.85:sunsetMode?1.65:2.1);scene.add(ambient);
@@ -271,7 +258,7 @@ function App(){
      const leftLeg=limb(.48,.95,.5,'#26364d',-.27,1.02,0,'leg');
      const rightLeg=limb(.48,.95,.5,'#26364d',.27,1.02,0,'leg');
      const torso=part(1.12,1.25,.58,shirtColor,0,1.65,0);
-     part(.28,.32,.3,skinColor,0,2.38,0);
+     const neck=part(.28,.32,.3,skinColor,0,2.38,0);
      const leftArm=limb(.38,1.15,.42,shirtColor,-.77,2.18,0);
      const rightArm=limb(.38,1.15,.42,shirtColor,.77,2.18,0);
      // Pivoted head group lets the character glance and tilt naturally.
@@ -298,20 +285,24 @@ function App(){
      smile.visible=false;headGroup.add(smile);
      const leftBrow=headPart(.15,.035,.035,'#171717',-.19,.27,.44);
      const rightBrow=headPart(.15,.035,.035,'#171717',.19,.27,.44);
-     // Shoes
-     part(.55,.22,.72,'#20242c',-.27,.11,.06);part(.55,.22,.72,'#20242c',.27,.11,.06);
-     // Simple shoulder detail
-     part(.26,.25,.62,'#ffffff',-.25,1.95,.015,{roughness:.8});
-     part(.26,.25,.62,'#ffffff',.25,1.95,.015,{roughness:.8});
-     part(.42,.14,.63,'#e7e9ed',0,2.22,.015);
-     part(.22,.27,.06,'#e7e9ed',-.32,1.56,.31);
+     // Each shoe inherits its ankle. The shirt details and shoulders follow the chest.
+     for(const leg of [leftLeg,rightLeg]){
+       const shoe=part(.55,.22,.72,'#20242c',0,.04,.06);
+       leg.wrist.add(shoe);
+     }
+     const spine=new THREE.Group();spine.position.y=1.02;group.add(spine);
+     const trim=[part(.26,.25,.62,'#ffffff',-.25,1.95,.015),part(.26,.25,.62,'#ffffff',.25,1.95,.015),
+       part(.42,.14,.63,'#e7e9ed',0,2.22,.015),part(.22,.27,.06,'#e7e9ed',-.32,1.56,.31)];
      part(1.02,.13,.6,'#26364d',0,1.02,0);
+     for(const node of [torso,neck,leftArm,rightArm,headGroup,...trim]){
+       spine.add(node);node.position.y-=1.02;
+     }
      const earMat=new THREE.MeshStandardMaterial({color:skinColor});
-     for(const side of [-1,1]){const ear=new THREE.Mesh(new THREE.BoxGeometry(.13,.22,.18),earMat);ear.position.set(side*.44,2.75,0);ear.castShadow=true;group.add(ear);}
+     for(const side of [-1,1]){const ear=new THREE.Mesh(new THREE.BoxGeometry(.13,.22,.18),earMat);ear.position.set(side*.44,0,0);ear.castShadow=true;headGroup.add(ear);}
      const nose=new THREE.Mesh(new THREE.BoxGeometry(.12,.13,.1),new THREE.MeshStandardMaterial({color:skinColor}));nose.position.set(0,2.73,.44);nose.castShadow=true;nose.visible=false;group.add(nose);
      const eyeShineMat=new THREE.MeshBasicMaterial({color:'#ffffff'});
      for(const side of [-1,1]){const shine=new THREE.Mesh(new THREE.BoxGeometry(.045,.045,.018),eyeShineMat);shine.position.set(side*.19-.035,2.84,.482);shine.visible=false;group.add(shine);}
-     return {group,leftArm,rightArm,leftLeg,rightLeg,headGroup,leftEye,rightEye,mouth,smile,leftBrow,rightBrow,torso};
+     return {group,spine,leftArm,rightArm,leftLeg,rightLeg,headGroup,leftEye,rightEye,mouth,smile,leftBrow,rightBrow,torso};
    };
    const leadCharacter=character(-1.15,7,leadColor,'#30231e','#c98f68',1.35);
    const friendCharacter=character(2.05,8.5,friendColor,'#382a20','#e0ad83',1.2);
@@ -319,8 +310,18 @@ function App(){
    const characters=[leadCharacter,friendCharacter];
    const extraCharacters=['#48a56b','#e4b34d','#9165c8'].map((color,i)=>character(5+i*2,9,color,'#392c24','#d4a17b',1.2));
    extraCharacters.forEach(c=>c.group.visible=false);
-   const basePositions=characters.map(c=>c.group.position.clone());
-   const actionPositions=[new THREE.Vector3(-1.15,0,7),new THREE.Vector3(2.05,0,8.5)];
+   const cast=[...characters,...extraCharacters];
+   // Shared lightweight contact shadows for mobile, where shadow maps are disabled.
+   const shadowCanvas=document.createElement('canvas');shadowCanvas.width=shadowCanvas.height=64;
+   const ink=shadowCanvas.getContext('2d'),fade=ink.createRadialGradient(32,32,0,32,32,32);
+   fade.addColorStop(0,'rgba(13,20,32,.46)');fade.addColorStop(1,'rgba(13,20,32,0)');
+   ink.fillStyle=fade;ink.fillRect(0,0,64,64);
+   const shadowMap=new THREE.CanvasTexture(shadowCanvas);
+   const contact=new THREE.MeshBasicMaterial({map:shadowMap,transparent:true,depthWrite:false});
+   const shadows=cast.map(()=>{
+     const shadow=new THREE.Mesh(new THREE.PlaneGeometry(3.1,1.72),contact);
+     shadow.rotation.x=-Math.PI/2;scene.add(shadow);return shadow;
+   });
    // A small character nameplate-style marker in the environment.
    const characterLight=new THREE.PointLight(0xffffff,.35,12);characterLight.position.set(0,5,7);scene.add(characterLight);
 
@@ -392,14 +393,24 @@ function App(){
    const ball=new THREE.Mesh(new THREE.SphereGeometry(.42,20,14),mat('#eeeeee'));ball.castShadow=true;scene.add(ball);
    const ballMarks=new THREE.Group();ball.add(ballMarks);
    for(const p of [[0,0,.41],[0,0,-.41],[.41,0,0],[-.41,0,0],[0,.41,0]]){const mark=new THREE.Mesh(new THREE.SphereGeometry(.12,8,6),mat('#222222'));mark.position.set(...p);ballMarks.add(mark);}
+   const seams=new THREE.Group();ball.add(seams);
+   const seamMaterial=mat('#502919');
+   for(const [x,y] of [[0,0],[Math.PI/2,0],[0,Math.PI/2]]){
+     const seam=new THREE.Mesh(new THREE.TorusGeometry(.42,.013,5,32),seamMaterial);
+     seam.rotation.set(x,y,0);seams.add(seam);
+   }
    ball.visible=false;
    const physics=new RAPIER.World({x:0,y:-9.81,z:0});
    const floor=physics.createRigidBody(RAPIER.RigidBodyDesc.fixed().setTranslation(0,-.1,0));physics.createCollider(RAPIER.ColliderDesc.cuboid(100,.1,100).setFriction(.8),floor);
    const ballBody=physics.createRigidBody(RAPIER.RigidBodyDesc.dynamic().setTranslation(35,.45,65).setLinearDamping(.25).setCcdEnabled(true));physics.createCollider(RAPIER.ColliderDesc.ball(.42).setMass(.43).setRestitution(.72).setFriction(.65),ballBody);
-   let lastInteraction='',lastPhysicsTime=performance.now(),accumulator=0,passTarget=null,foodRemaining=1;
-   const stamina=[100,100,100,100,100];
+   let released=null,accumulator=0;
+   const basketStart=scene.children.length;
    const hoop=new THREE.Mesh(new THREE.TorusGeometry(.65,.065,8,32),mat('#e76c32'));hoop.rotation.x=Math.PI/2;hoop.position.set(35,4,79);scene.add(hoop);box(.2,4,.2,mat('#444444'),35,2,81);box(3,1.8,.15,white,35,4.5,80);
+   const hoopParts=scene.children.slice(basketStart);
    const foodProp=new THREE.Group();scene.add(foodProp);const foodBun=new THREE.Mesh(new THREE.SphereGeometry(.27,16,8),mat('#dca34f'));foodBun.scale.y=.55;foodProp.add(foodBun);const patty=new THREE.Mesh(new THREE.BoxGeometry(.48,.09,.48),mat('#67402b'));foodProp.add(patty);foodProp.visible=false;
+   const meals=cast.map((_,n)=>{const prop=n?foodProp.clone():foodProp;scene.add(prop);return prop;});
+   const handPoint=new THREE.Vector3(),mouthPoint=new THREE.Vector3();
+
    for(const [x,z] of [[-65,65],[-65,-65]]){box(16,.2,14,mat('#d7c5a9'),x,.1,z);box(16,5,.25,mat('#e6ded0'),x,2.5,z-7);box(.25,5,14,mat('#e6ded0'),x-8,2.5,z);}
    box(5,.7,2,mat('#527fa1'),-69,.6,61);box(5,1.6,.5,mat('#527fa1'),-69,1.3,60);box(3,.2,2,mat('#a7794c'),-65,1.2,65);box(3,.2,2,mat('#a7794c'),-69,1.1,-65);box(3,.2,2,mat('#a7794c'),-62,1.1,-65);box(7,2.5,.15,mat('#345d48'),-65,3,-71.8);
    // Furnished interior sets, open toward the camera.
@@ -448,25 +459,16 @@ function App(){
    renderer.domElement.addEventListener('webglcontextlost',onContextLost);
    renderer.domElement.addEventListener('webglcontextrestored',onContextRestored);
    const clockStart=performance.now();
-   const cameraShots=[
-     {p:new THREE.Vector3(18,13,24),t:new THREE.Vector3(0,1.5,7)},
-     {p:new THREE.Vector3(-13,9,18),t:new THREE.Vector3(0,1.5,7)},
-     {p:new THREE.Vector3(5,7,15),t:new THREE.Vector3(0,1.7,7)},
-     {p:new THREE.Vector3(12,8,13),t:new THREE.Vector3(0,1.6,7)},
-     {p:new THREE.Vector3(-8,10,15),t:new THREE.Vector3(0,1.6,7)},
-     {p:new THREE.Vector3(0,6,11),t:new THREE.Vector3(0,1.7,7)}
-   ];
-   const desiredPos=new THREE.Vector3(),desiredTarget=new THREE.Vector3();
-   let poseSceneIndex=-1,lastPlan=null;
-   const anchors={road:[0,7],house:[-30,40],park:[35,-33],shop:[4,-52],cafe:[-30,-57],sports:[35,65],interior:[-64,65],classroom:[-65,-61]};
-   const sceneLeadStart=new THREE.Vector3(),sceneOtherStart=new THREE.Vector3();
+   const sequenceTime=idx=>sceneActionsRef.current[idx]?.offset||0;
+   const desiredTarget=new THREE.Vector3(),desiredPos=new THREE.Vector3();
+   let previousLocation=null,previousTime=0,previousIndex=-1;
    const animate=(now=performance.now(),sample=null)=>{
      if(!sample){
        frame=requestAnimationFrame(animate);
        if(exportLock.current)return;
      }else if(contextLost)throw new Error('3D graphics interrupted');
      if(sample?.time===0){
-       poseSceneIndex=-1;lastPlan=null;lastInteraction='';accumulator=0;passTarget=null;
+       previousLocation=null;previousIndex=-1;released=null;accumulator=0;
        camera.userData.directorCut=null;
        ballBody.setTranslation({x:35,y:.45,z:65},true);
        ballBody.setLinvel({x:0,y:0,z:0},true);
@@ -488,134 +490,76 @@ function App(){
        if(renderer.domElement.width!==w||renderer.domElement.height!==h)renderer.setSize(w,h,false);
        camera.aspect=w/h;camera.updateProjectionMatrix();
      }
-     const elapsed=sample?.time??((performance.now()-clockStart)/1000);
-     const dt=sample?.dt??1/60;
+     const local=isPlaying?(masterTimeRef.current??0):0;
+     const elapsed=sample?.time??(isPlaying?(sequenceTime(idx)+local):((now-clockStart)/1000));
+     const dt=sample?.dt??Math.min(.08,Math.max(0,elapsed-previousTime));
+     previousTime=elapsed;
      const light=plan.lighting||environment;
      const sky=light==='night'?'#17243b':light==='sunset'?'#e9a17e':'#a9d4ee';
      scene.background.set(sky);scene.fog.color.set(sky);ambient.intensity=light==='night'?.85:light==='sunset'?1.65:2.1;sun.intensity=light==='night'?.72:light==='sunset'?2:2.6;sun.color.set(light==='night'?'#9fb9e8':light==='sunset'?'#ffa66e':'#fff0d5');
-     extraCharacters.forEach((c,i)=>{c.group.visible=i<(plan.extras||0)||timelineScenesRef.current[idx]?.actorOverride==='extra'+i;});
-     ball.visible=plan.location==='sports';ball.material.color.set(plan.ballType==='basketball'?'#df8733':'#eeeeee');ballMarks.visible=plan.ballType!=='basketball';
-     const actionTimeline=sceneActionsRef.current[idx]?.length?sceneActionsRef.current[idx]:[{action:'idle',start:0,end:4,actor:'lead'}];
-     const sceneElapsed=playingRef.current?(masterTimeRef.current??Math.max(0,(Date.now()-sceneStartTimeRef.current)/1000)):0;
-     const currentEvent=actionTimeline.find(event=>sceneElapsed>=event.start&&sceneElapsed<event.end)||actionTimeline[actionTimeline.length-1];
-     const action=playingRef.current?currentEvent.action:'idle';
-     const actor=currentEvent.actor||'lead';
-     const activeTime=sceneElapsed;
-     
-     const lead=characters[0],other=characters[1];
-     if(idx!==poseSceneIndex||lastPlan!==plan.location){
-       if(idx===0||lastPlan!==plan.location||idx<poseSceneIndex){const [x,z]=anchors[plan.location]||anchors.road;lead.group.position.set(x-1.6,0,z);other.group.position.set(x+1.6,0,z+1.5);lead.group.rotation.y=0;other.group.rotation.y=0;}
-       const [cx,cz]=anchors[plan.location]||anchors.road;
-       if(lastPlan!==plan.location||idx===0||idx<poseSceneIndex){extraCharacters.forEach((c,i)=>{const angle=(i+1)*Math.PI/2.6;c.group.position.set(cx+Math.cos(angle)*3.4,0,cz+Math.sin(angle)*3.4);c.group.rotation.y=Math.atan2(cx-c.group.position.x,cz-c.group.position.z);});}
-       lastPlan=plan.location;
-       poseSceneIndex=idx;
-       sceneLeadStart.copy(lead.group.position);
-       sceneOtherStart.copy(other.group.position);
-     }
-     const completedActions=actionTimeline.filter(event=>sceneElapsed>=event.end).map(event=>event.action);
-     if(playingRef.current&&currentEvent&&!completedActions.includes(currentEvent.action))completedActions.push(currentEvent.action);
-     const leadTarget=sceneLeadStart.clone(),otherTarget=sceneOtherStart.clone();
-     const towardX=sceneOtherStart.x-sceneLeadStart.x,towardZ=sceneOtherStart.z-sceneLeadStart.z;
-     const towardLength=Math.max(.001,Math.hypot(towardX,towardZ));
-     const nx=towardX/towardLength,nz=towardZ/towardLength;
-     const startedEvents=actionTimeline.filter(e=>playingRef.current&&sceneElapsed>=e.start);
-     const lastMove=[...startedEvents].reverse().find(e=>(e.actor||'lead')==='lead'&&['approach','walk','run'].includes(e.action))?.action;
-     const otherMove=[...startedEvents].reverse().find(e=>e.actor==='other'&&['approach','walk','run'].includes(e.action))?.action;
-     if(otherMove==='approach'||otherMove==='walk')otherTarget.set(sceneLeadStart.x+nx*1.5,0,sceneLeadStart.z+nz*1.5);
-     else if(otherMove==='run')otherTarget.set(sceneOtherStart.x+nx*4.2,0,sceneOtherStart.z+nz*4.2);
-     if(lastMove==='approach'||lastMove==='walk'){
-       const stopDistance=lastMove==='approach'?1.45:1.9;
-       leadTarget.set(sceneOtherStart.x-nx*stopDistance,0,sceneOtherStart.z-nz*stopDistance);
-     }else if(lastMove==='run'){
-       leadTarget.set(sceneLeadStart.x-nx*4.2,0,sceneLeadStart.z-nz*4.2);
-     }
-     if(completedActions.includes('appear-behind')){otherTarget.set(lead.group.position.x-nx*1.5,0,lead.group.position.z-nz*1.5);}
-     const moving=['approach','walk','run'].includes(action);
-     const activeMove=moving&&actor==='lead';
-     const moveSpeed=action==='run'?10:action==='approach'?5.2:4.2;
-     const stride=activeMove&&playingRef.current?Math.sin(sceneElapsed*moveSpeed):0;
-     const moveBlend=activeMove&&playingRef.current?1:0;
-     const movementBlend=activeMove&&playingRef.current?3.4:5.5;
-     lead.group.position.x=THREE.MathUtils.damp(lead.group.position.x,leadTarget.x,movementBlend,dt);
-     lead.group.position.z=THREE.MathUtils.damp(lead.group.position.z,leadTarget.z,movementBlend,dt);
-     other.group.position.x=THREE.MathUtils.damp(other.group.position.x,otherTarget.x,4.2,dt);
-     other.group.position.z=THREE.MathUtils.damp(other.group.position.z,otherTarget.z,4.2,dt);
-     lead.group.position.y=basePositions[0].y+(moveBlend?Math.abs(stride)*.09:0);
-     other.group.position.y=basePositions[1].y;
-     // Full-body gait: opposite arm and leg swings, with a gentle idle breathing motion.
-     const gait=activeMove&&playingRef.current?stride:0;
-     lead.leftArm.rotation.x=-gait*.58;
-     lead.rightArm.rotation.x=gait*.58;
-     lead.leftArm.rotation.z=0;lead.rightArm.rotation.z=0;
-     lead.leftLeg.rotation.x=gait*.62;
-     lead.rightLeg.rotation.x=-gait*.62;
-     lead.leftArm.elbow.rotation.x=action==='talk'&&playingRef.current?-.38:Math.max(0,gait)*.22;
-     lead.rightArm.elbow.rotation.x=action==='talk'&&playingRef.current?-.2:Math.max(0,-gait)*.22;
-     lead.leftLeg.elbow.rotation.x=Math.max(0,-gait)*.42;
-     lead.rightLeg.elbow.rotation.x=Math.max(0,gait)*.42;
-     other.leftArm.elbow.rotation.x=0;other.rightArm.elbow.rotation.x=0;
-     other.leftLeg.elbow.rotation.x=0;other.rightLeg.elbow.rotation.x=0;
-     other.leftArm.rotation.x=0;other.rightArm.rotation.x=0;
-     other.leftArm.rotation.z=0;other.rightArm.rotation.z=0;
-     other.leftLeg.rotation.x=0;other.rightLeg.rotation.x=0;
-     if(moving&&actor==='other'){const g=Math.sin(sceneElapsed*(action==='run'?10:5.2));other.leftArm.rotation.x=-g*.58;other.rightArm.rotation.x=g*.58;other.leftLeg.rotation.x=g*.62;other.rightLeg.rotation.x=-g*.62;other.group.position.y=Math.abs(g)*.09;}
-     const idleBreath=playingRef.current?Math.sin(elapsed*2.1)*.018:0;
-     lead.headGroup.position.y=2.75+idleBreath;
-     other.headGroup.position.y=2.75+Math.sin(elapsed*1.7)*.012;
-     lead.torso.rotation.z=playingRef.current?Math.sin(elapsed*2.1)*.012:0;
-     other.torso.rotation.z=Math.sin(elapsed*1.7)*.008;
-     const faceTarget=(character,from,to)=>{
-       const dx=to.x-from.x,dz=to.z-from.z;
-       const yaw=Math.atan2(dx,dz);
-       character.group.rotation.y+=Math.atan2(Math.sin(yaw-character.group.rotation.y),Math.cos(yaw-character.group.rotation.y))*.07;
-     };
-     if(action==='other-turn'||action==='turn'){
-       faceTarget(other,other.group.position,lead.group.position);
-     }else if(action==='lead-turn'){
-       faceTarget(lead,lead.group.position,other.group.position);
-     }else if(action==='look'){
-       if(actor==='other')faceTarget(other,other.group.position,lead.group.position);else faceTarget(lead,lead.group.position,other.group.position);
-     }else if(action==='appear-behind'){
-       faceTarget(other,other.group.position,lead.group.position);
-     }else if(moving&&actor==='other'){
-       faceTarget(other,other.group.position,otherTarget);
-     }else if(activeMove){
-       const mover=leadTarget.clone();mover.y=lead.group.position.y;
-       faceTarget(lead,lead.group.position,mover);
-     }
-     if(action==='talk'){
-       const speaker=({lead,other,extra0:extraCharacters[0],extra1:extraCharacters[1],extra2:extraCharacters[2]})[actor]||lead;
-       speaker.leftArm.rotation.z=Math.sin(elapsed*2.8)*.16-.15;
-       speaker.rightArm.rotation.z=-Math.sin(elapsed*2.8)*.16+.15;
-     }
-     const cast=[lead,other,...extraCharacters];
-     const performer=cast[({lead:0,other:1,extra0:2,extra1:3,extra2:4})[actor]??0];
-     const progress=THREE.MathUtils.clamp((sceneElapsed-currentEvent.start)/Math.max(.1,currentEvent.end-currentEvent.start),0,1);
-     extraCharacters.forEach((c,i)=>{const acting=performer===c&&playingRef.current;const gait=acting&&moving?Math.sin(sceneElapsed*6):0;c.leftLeg.rotation.x=gait*.6;c.rightLeg.rotation.x=-gait*.6;c.leftArm.rotation.x=-gait*.5;c.rightArm.rotation.x=gait*.5;if(acting&&moving){const target=lead.group.position;const dx=target.x-c.group.position.x,dz=target.z-c.group.position.z;const d=Math.hypot(dx,dz);if(d>2.2){const speed=(action==='run'?.065:.025)*dt*60;c.group.position.x+=dx/d*speed;c.group.position.z+=dz/d*speed;faceTarget(c,c.group.position,target);}}if(acting&&action==='talk')c.rightArm.rotation.x=-.5+Math.sin(elapsed*4)*.2;});
-     const interactionKey=idx+':'+currentEvent.start+':'+action+':'+actor;
-     const fresh=interactionKey!==lastInteraction;
-     if(!playingRef.current){lastInteraction='';passTarget=null;}
-     const physicsNow=performance.now();accumulator+=sample?dt:Math.min(.1,(physicsNow-lastPhysicsTime)/1000);lastPhysicsTime=physicsNow;
-     const p=performer.group.position;
-     if(fresh&&playingRef.current){lastInteraction=interactionKey;passTarget=null;if(action==='eat')foodRemaining=1;
-       if(ball.visible){ballBody.setTranslation({x:p.x,y:action==='shoot'?2:.45,z:p.z+1},true);ballBody.setLinvel({x:0,y:0,z:0},true);
-         if(action==='pass'){const receiver=cast.filter(c=>c!==performer&&c.group.visible).sort((a,b)=>a.group.position.distanceTo(p)-b.group.position.distanceTo(p))[0];if(receiver){passTarget=receiver;const q=receiver.group.position;ballBody.setLinvel({x:(q.x-p.x)*2,y:1.8,z:(q.z-p.z-1)*2},true);}}
-         else if(action==='kick'){const dx=35-p.x,dz=82-p.z;const d=Math.max(1,Math.hypot(dx,dz));ballBody.setLinvel({x:dx/d*11,y:2.4,z:dz/d*11},true);}
-         else if(action==='shoot')ballBody.setLinvel({x:(35-p.x)/1.2,y:7.55,z:(79-p.z-1)/1.2},true);
-         else if(action==='bounce')ballBody.setLinvel({x:0,y:5,z:0},true);
-       }
-     }
-     foodProp.visible=action==='eat'&&foodRemaining>.02;
-     if(action==='eat'){const next=Math.max(0,1-progress);const n=cast.indexOf(performer);stamina[n]=Math.min(100,stamina[n]+Math.max(0,foodRemaining-next)*20);foodRemaining=next;foodProp.scale.setScalar(Math.max(.01,foodRemaining));performer.rightArm.rotation.x=-1.8;performer.group.updateMatrixWorld(true);const hand=performer.rightArm.wrist||performer.rightArm.elbow||performer.rightArm;hand.getWorldPosition(foodProp.position);foodProp.position.y+=.12;performer.rightArm.elbow.rotation.x=-.8-Math.sin(progress*Math.PI*6)*.25;}
-     if(ball.visible){if(passTarget){const q=passTarget.group.position;const v=ballBody.translation();const dx=q.x-v.x,dz=q.z-v.z;if(Math.hypot(dx,dz)<.65){ballBody.setLinvel({x:0,y:0,z:0},true);passTarget=null;}else{const speed=Math.min(9,Math.hypot(dx,dz)*5);const d=Math.hypot(dx,dz);ballBody.setLinvel({x:dx/d*speed,y:ballBody.linvel().y,z:dz/d*speed},true);}}
-       if(action==='dribble'){const v=ballBody.translation();ballBody.setLinvel({x:(p.x-v.x)*4,y:ballBody.linvel().y,z:(p.z+1-v.z)*4},true);}
-       if(action==='bounce'&&ballBody.translation().y<.5&&ballBody.linvel().y<=0)ballBody.setLinvel({x:0,y:5,z:0},true);
-       if(action==='kick'||action==='pass')performer.rightLeg.rotation.x=-Math.sin(progress*Math.PI)*1.1;
-       if(action==='shoot')performer.rightArm.rotation.x=-2;
-     }
-     if(playingRef.current&&ball.visible){let steps=0;while(accumulator>=1/60&&steps<4){physics.timestep=1/60;physics.step();accumulator-=1/60;steps++;}if(steps===4)accumulator=Math.min(accumulator,1/60);}else accumulator=0;
-     const bp=ballBody.translation(),br=ballBody.rotation();ball.position.set(bp.x,bp.y,bp.z);ball.quaternion.set(br.x,br.y,br.z,br.w);
+     const sequence=sceneActionsRef.current[idx];
+     if(!sequence){cast.forEach(c=>c.group.visible=false);shadows.forEach(m=>m.visible=false);meals.forEach(m=>m.visible=false);ball.visible=false;renderer.render(scene,camera);return;}
+     const states=sampleCast(sequence,local);
+     const ground=({sports:.22,road:.221,cafe:.221,shop:.21,park:.17,interior:.21,classroom:.21})[plan.location]??.01;
+     const basket=plan.ballType==='basketball';
+     for(const part of hoopParts)part.visible=basket;
+     const playing=states.filter(s=>s.e&&!['idle','receive'].includes(s.e.action));
+     const propEvent=playing.find(s=>sports.has(s.e.action))?.e;
+     const focus=propEvent||playing.find(s=>s.e.action==='talk')?.e||playing[0]?.e||states.find(s=>s.e)?.e;
+     const actor=focus?.n??0,action=focus?.action||'idle';
+     const path=propEvent?ballPath(states,propEvent,ground,basket):null;
      const expression=sceneExpressionsRef.current[idx]||'neutral';
+     const cut=previousLocation!==plan.location||idx<previousIndex||!isPlaying||sample?.time===0||(!sample&&local<.04&&idx===0);
+     if(cut||previousIndex!==idx){released=null;accumulator=0;}
+     previousLocation=plan.location;previousIndex=idx;
+     cast.forEach((c,i)=>{
+       const state=states[i],event=state.e;
+       c.group.visible=sequence.visible[i];
+       poseRig(c,state,elapsed,i,ground,propEvent?.target===i?path.receive:0);
+       const shadow=shadows[i];
+       shadow.visible=c.group.visible;
+       shadow.position.set(state.x,ground+.028,state.z);
+       shadow.scale.setScalar(1/(1+Math.max(0,c.group.position.y-ground)*.32));
+       const meal=meals[i];
+       meal.visible=event?.action==='hold'||event?.action==='eat';
+       if(meal.visible){
+         const eating=event.action==='eat',bite=eating?Math.sin(2*Math.PI*state.u)**2:0;
+         c.rightArm.wrist.getWorldPosition(handPoint);c.mouth.getWorldPosition(mouthPoint);
+         mouthPoint.z+=.18;
+         meal.position.copy(handPoint).lerp(mouthPoint,bite*.94);
+         const size=eating?1-.45*THREE.MathUtils.smoothstep(state.u,.25,.39)-.55*THREE.MathUtils.smoothstep(state.u,.75,.94):1;
+         meal.scale.setScalar(size*1.25);
+       }
+     });
+     ball.visible=!!path||plan.location==='sports';
+     ball.material.color.set(basket?'#df8733':'#eeeeee');ballMarks.visible=!basket;seams.visible=basket;
+     if(path){
+       const u=states[propEvent.n].u;
+       if(['shoot','kick'].includes(propEvent.action)&&u>=.92){
+         if(released!==propEvent){
+           released=propEvent;accumulator=0;
+           ballBody.setTranslation(path,true);
+           ballBody.setLinvel({x:0,y:basket?-4:1.45,z:basket?.25:1.2},true);
+         }
+         accumulator+=dt;
+         for(let n=0;n<5&&accumulator>=1/60;n++){physics.timestep=1/60;physics.step();accumulator-=1/60;}
+         ball.position.copy(ballBody.translation());
+       }else{
+         ball.position.copy(path);
+         if(propEvent.action==='shoot'&&u<.34){
+           cast[propEvent.n].rightArm.wrist.getWorldPosition(handPoint);
+           cast[propEvent.n].leftArm.wrist.getWorldPosition(mouthPoint);
+           handPoint.lerp(mouthPoint,.5).addScaledVector(new THREE.Vector3(0,0,1),.48);
+           ball.position.lerp(handPoint,1-THREE.MathUtils.smoothstep(u,.26,.34));
+         }
+       }
+       ball.rotation.x=u*12;
+     }else if(ball.visible){
+       let owner=sequence.initialOwner;
+       for(const track of sequence.tracks)for(const clip of track)if(clip.action==='pass'&&clip.end<=local)owner=clip.target;
+       const carrier=states[owner??actor];
+       ball.position.set(carrier.x+Math.sin(carrier.yaw),ground+.43,carrier.z+Math.cos(carrier.yaw));
+     }
      const setFace=(c,kind,talking=false)=>{
        c.mouth.visible=true;c.smile.visible=false;
        c.mouth.scale.set(1,1,1);c.mouth.position.y=-.19;c.mouth.rotation.z=0;
@@ -647,67 +591,47 @@ function App(){
        }
        if(talking){const audio=voiceAudioRef.current;const level=sample?(sample.voiced?voiceEnvelopeRef.current?.[Math.floor(sample.time*50)]:null):audio&&!audio.paused?voiceEnvelopeRef.current?.[Math.floor(audio.currentTime*50)]:null;c.mouth.visible=true;c.smile.visible=false;c.mouth.scale.y=level==null?1.15+Math.abs(Math.sin(elapsed*10))*1.05:1+Math.min(3,level*12);}
      };
-     setFace(lead,actor==='lead'?expression:'neutral',action==='talk'&&actor==='lead'&&playingRef.current);
-     // Red character keeps a normal face unless the script explicitly establishes that it is blank.
-     const redFaceBlank=sceneBlankFaceRef.current[idx]||false;
-     [other.leftEye,other.rightEye,other.mouth,other.smile,other.leftBrow,other.rightBrow].forEach(feature=>{feature.visible=!redFaceBlank;});
-     if(!redFaceBlank)setFace(other,actor==='other'?expression:'neutral',action==='talk'&&actor==='other'&&playingRef.current);
-     extraCharacters.forEach(c=>setFace(c,performer===c?expression:'neutral',performer===c&&action==='talk'));
-     // Subtle periodic blinks and small eye glances keep faces alive without dance-like motion.
-     characters.forEach((c,i)=>{
-       const blinkPhase=(elapsed+i*1.35)%4.1;
-       const blink=blinkPhase<.16 ? Math.max(.12,Math.abs(blinkPhase-.08)/.08) : 1;
+     cast.forEach((c,i)=>{
+       const visible=!(i===1&&sceneBlankFaceRef.current[idx]);
+       for(const feature of [c.leftEye,c.rightEye,c.mouth,c.smile,c.leftBrow,c.rightBrow])feature.visible=visible;
+       if(!visible)return;
+       const event=states[i].e;
+       setFace(c,i===actor?expression:'neutral',isPlaying&&event?.action==='talk');
+       const blink=Math.min(1,.12+Math.abs(((elapsed+i*.83)%3.9)-.12)*10);
        c.leftEye.scale.y*=blink;c.rightEye.scale.y*=blink;
-       const glance=Math.sin(elapsed*.72+i*1.8)*.035;
-       c.leftEye.position.x=-.19+glance;c.rightEye.position.x=.19+glance;
-       const talking=playingRef.current&&action==='talk'&&i===(actor==='other'?1:0);
-       c.headGroup.rotation.y=(talking?Math.sin(elapsed*2)*.045:0)+Math.sin(elapsed*.48+i*1.6)*.035;
-       c.headGroup.rotation.x=Math.sin(elapsed*.62+i*1.2)*.02;
-       c.headGroup.rotation.z=Math.sin(elapsed*.4+i)*.012;
      });
-     // Director: frame the active performer, interaction or full cast after posing.
-     const visibleCast=cast.filter(c=>c.group.visible);
-     const center=new THREE.Vector3();visibleCast.forEach(c=>center.add(c.group.position));center.divideScalar(Math.max(1,visibleCast.length));
-     const subject=performer.group.position;
-     const radius=Math.max(2,...visibleCast.map(c=>c.group.position.distanceTo(center)));
-     const shotStyle=timelineScenesRef.current[idx]?.cameraOverride||cameraStyle;
-     const framing=shotStyle==='wide'?1.45:shotStyle==='close'?.8:1;
-     const indoor=['interior','classroom'].includes(plan.location);
-     const eventProgress=THREE.MathUtils.clamp(progress,0,1);
-     const sportsAction=['kick','pass','dribble','shoot','bounce'].includes(action);
-     const reaction=['surprised','scared','sad','angry'].includes(expression);
-     let target=center.clone().add(new THREE.Vector3(0,1.6,0));
-     let offset=new THREE.Vector3(radius+4,4.5,radius+7);
-     if(playingRef.current&&action==='talk'){
-       target.copy(subject).add(new THREE.Vector3(0,2.15,0));
-       offset.set(actor==='other'?-2.5:2.5,1.1,5.4);
-     }else if(playingRef.current&&sportsAction){
-       target.copy(subject).lerp(ball.position,.45);target.y=1.3;
-       offset.set(8,5.5,10);
-     }else if(playingRef.current&&action==='eat'){
-       target.copy(subject).add(new THREE.Vector3(0,1.9,0));offset.set(2.8,1.6,5.5);
-     }else if(playingRef.current&&reaction){
-       target.copy(subject).add(new THREE.Vector3(0,2.2,0));offset.set(1.1,1,4.5-eventProgress*.65);
-     }else if(playingRef.current&&moving){
-       target.copy(subject).add(new THREE.Vector3(0,1.5,0));offset.set(6,3,8);
-     }else if(plan.shot==='establish'){
-       offset.set(radius+8,8,radius+11);
+     // Keep simultaneous performers and the ball inside the horizontal field of view.
+     const subjects=playing.length?playing.map(s=>s.e.n):cast.map((_,i)=>i).filter(i=>sequence.visible[i]);
+     if(focus?.target!=null&&['pass','look','point','approach'].includes(action))subjects.push(focus.target);
+     const points=[...new Set(subjects)].map(i=>cast[i].group.position);
+     if(path)points.push(ball.position);
+     const xs=points.map(p=>p.x),zs=points.map(p=>p.z);
+     const left=Math.min(...xs),right=Math.max(...xs),near=Math.max(...zs),far=Math.min(...zs);
+     const style=activeScene?.cameraOverride||cameraStyle;
+     const wide=style==='wide'?1.35:style==='close'?.83:1;
+     const zoom=Math.max(7.8*wide,(right-left+3.25)/(.79*camera.aspect)*Math.max(1,wide));
+     const mid=(left+right)/2;
+     desiredTarget.set(mid,ground+1.92+(path?Math.max(0,path.y-4)*.38:0),(near+far)/2);
+     desiredPos.set(mid+Math.min(1.4,zoom*.12),ground+3.55+(near-far)*.42,near+zoom);
+     // Shoot downfield, from behind the player, so the goal does not obscure the kick.
+     if(['kick','shoot'].includes(action)){
+       const player=states[actor];
+       desiredPos.set(player.x+4.6,ground+5.3,player.z-9.5);
+       const aim=THREE.MathUtils.smoothstep(states[actor].u,.30,.89);
+       desiredTarget.set(player.x+(35-player.x)*aim,ground+(action==='shoot'?2.8:1.9),player.z+2.2+aim*7.4);
+       desiredPos.x+=aim*1.6;desiredPos.z+=aim*4;
      }
-     if(indoor){offset.x=THREE.MathUtils.clamp(offset.x,-3,3);offset.y=Math.min(offset.y,2.6);offset.z=Math.min(offset.z,6);}
-     if(visibleCast.length>2&& !['talk','eat'].includes(action)&&!reaction){offset.z=Math.max(offset.z,radius*2.5+5);offset.y=Math.max(offset.y,4.5);}
-     offset.multiplyScalar(framing);
-     desiredTarget.copy(target);desiredPos.copy(target).add(offset);
-     const cutKey=idx+':'+currentEvent.start+':'+action+':'+actor;
-     if(camera.userData.directorCut!==cutKey){camera.userData.directorCut=cutKey;if(playingRef.current){camera.position.copy(desiredPos);controls.target.copy(desiredTarget);}}
-     if(isPlaying){camera.position.lerp(desiredPos,.09);controls.target.lerp(desiredTarget,.12);}
-     else if(sceneChanged){camera.position.copy(desiredPos);controls.target.copy(desiredTarget);}
+     const reverse=['kick','shoot'].includes(action);
+     const blend=cut||reverse!==camera.userData.reverse?1:1-Math.exp(-dt*8);
+     camera.userData.reverse=reverse;
+     if(isPlaying||sceneChanged){camera.position.lerp(desiredPos,blend);controls.target.lerp(desiredTarget,blend);}
      controls.update();
      renderer.render(scene,camera);
    };
    renderRef.current=sample=>animate(performance.now(),sample);
    animate();
    setStatus(previous=>previous==='Starting the 3D preview…'?'3D preview ready':previous);
-   return ()=>{renderRef.current=null;cancelAnimationFrame(frame);observer.disconnect();visibilityObserver?.disconnect();controls.removeEventListener('change',invalidate);renderer.domElement.removeEventListener('webglcontextlost',onContextLost);renderer.domElement.removeEventListener('webglcontextrestored',onContextRestored);controls.dispose();physics.free();renderer.dispose();renderer.forceContextLoss?.();scene.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose();}});if(renderer.domElement.parentNode===host)host.removeChild(renderer.domElement);canvasRef.current=null;};
+   return ()=>{renderRef.current=null;cancelAnimationFrame(frame);observer.disconnect();visibilityObserver?.disconnect();controls.removeEventListener('change',invalidate);renderer.domElement.removeEventListener('webglcontextlost',onContextLost);renderer.domElement.removeEventListener('webglcontextrestored',onContextRestored);controls.dispose();shadowMap.dispose();physics.free();renderer.dispose();renderer.forceContextLoss?.();scene.traverse(o=>{if(o.geometry)o.geometry.dispose();if(o.material){if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose();}});if(renderer.domElement.parentNode===host)host.removeChild(renderer.domElement);canvasRef.current=null;};
  },[format,leadColor,friendColor,cameraStyle,environment,previewEnabled]);
  const play=async()=>{if(exportLock.current||generatingVoice||!scenes.length||!previewEnabled||graphicsError)return;if(playing){stop();return;}stop();const epoch=previewEpochRef.current;const snapshot=scenes;const ends=[];let duration=0;for(const item of snapshot){duration+=Number(item.duration);ends.push(duration);}const audio=voice&&audioUrl?new Audio(audioUrl):null;voiceAudioRef.current=audio;let previous=-1;const start=performance.now();playingRef.current=true;setPlaying(true);setStatus('Preview playing');try{if(audio)await audio.play();}catch(e){if(epoch===previewEpochRef.current){stop();setStatus('Audio playback failed: '+e.message);}return;}if(epoch!==previewEpochRef.current||!playingRef.current){audio?.pause();return;}const tick=()=>{if(epoch!==previewEpochRef.current||!playingRef.current)return;const t=audio?audio.currentTime:(performance.now()-start)/1000;if(t>=duration||audio?.ended){stop();setStatus('Preview complete');return;}const index=ends.findIndex(end=>t<end);if(index<0){stop();return;}masterTimeRef.current=t-(ends[index-1]||0);if(index!==previous){previous=index;activeRef.current=index;setActive(index);if(voice&&!audio)speak(snapshot[index].text);}timerRef.current=setTimeout(tick,16);};tick();};
  const [exportResolution,setExportResolution]=useState(mobile?480:1080),[exportFps,setExportFps]=useState(mobile?24:30),[exportFormat,setExportFormat]=useState('auto'),[exporting,setExporting]=useState(false),[exportProgress,setExportProgress]=useState(0);
@@ -777,28 +701,32 @@ function App(){
  };
  const voices=typeof speechSynthesis!=='undefined'?speechSynthesis.getVoices():[];
  return <div className="app">
-  <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">V5.0.3</span></div><div className="top-actions"><span className="saved"><span className="dot"/> Local autosave</span><button className="icon-btn" title="Settings"><Settings2 size={18}/></button><button className="avatar">F</button></div></header>
+  <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">V5.1</span></div><div className="top-actions"><span className="saved"><span className="dot"/> Local autosave</span><button className="icon-btn" title="Settings"><Settings2 size={18}/></button><button className="avatar">F</button></div></header>
   <main className="shell">
    <aside className="sidebar"><div className="side-label">WORKSPACE</div><button className="side-item active"><Film size={17}/> Video studio</button><button className="side-item" onClick={()=>resetProject(starter,splitScript(starter),'Sample project loaded')}><RotateCcw size={17}/> New project</button><div className="side-bottom"><div className="free-card"><Sparkles size={17}/><b>Free studio</b><p>Create story videos with tools already in your browser.</p><span>NO API KEY REQUIRED</span></div><div className="profile"><div className="avatar">F</div><div><b>My workspace</b><small>Local project</small></div><ChevronDown size={16}/></div></div></aside>
    <section className="content"><div className="page-head"><div><div className="eyebrow">VIDEO WORKSPACE / NEW PROJECT</div><h1>Create your story video</h1><p>Turn a Roblox story into scenes, narration and captions.</p></div><div className="head-actions"><button className="btn secondary" onClick={()=>resetProject('',[],'New project started')}><Plus size={16}/> New</button><button className="btn primary" onClick={rebuild}><WandSparkles size={16}/> Generate scenes</button></div></div>
     <div className="workspace"><div className="left-col">
       <div className="panel script-panel"><div className="panel-head"><div className="panel-title"><span className="step">1</span><div><b>Your script</b><small>Paste your story or start with our sample</small></div></div><span className="count">{script.trim().split(/\s+/).filter(Boolean).length} words</span></div><textarea value={script} onChange={e=>setScript(e.target.value)} placeholder="Paste your Roblox story here…"/><div className="panel-foot"><span><Upload size={14}/> Text input</span><button className="text-btn" onClick={()=>resetProject(starter,splitScript(starter),'Sample story loaded')}>Use sample story</button></div></div>
       <div className="panel scenes-panel"><div className="panel-head"><div className="panel-title"><span className="step">2</span><div><b>Scenes</b><small>{scenes.length} scenes · approx. {Math.ceil(total/60)} min</small></div></div><div className="scene-head-actions"><button className="text-btn" onClick={()=>{const id=crypto.randomUUID();changeScenes(old=>[...old,{id,title:`Scene ${old.length+1}`,text:"New scene — edit this line.",duration:4,color:palette[old.length%palette.length],action:"auto",expression:"auto",speaker:"narrator"}],{timingChanged:true,nextActive:scenes.length});}}><Plus size={13}/> Add scene</button><button className="text-btn" onClick={rebuild}><RotateCcw size={13}/> Regenerate</button></div></div>
-       {scenes.length===0?<div className="empty">Your scenes will appear here after you generate them.</div>:<div className="scene-list">{scenes.map((s,i)=><div className={`scene-row ${active===i?'selected':''}`} key={s.id} onClick={()=>selectScene(i)}><div className="scene-thumb" style={{background:`linear-gradient(145deg,${s.color}66,#151a2a)`}}><span>{String(i+1).padStart(2,'0')}</span><div className="mini-avatar"/></div><div className="scene-info"><b>{s.title}</b><input value={s.text} onChange={e=>editScene(s.id,{text:e.target.value})} onClick={e=>e.stopPropagation()}/><div className="scene-edit-grid"><label>ACTION<select value={s.action||"auto"} onChange={e=>editScene(s.id,{action:e.target.value})} onClick={e=>e.stopPropagation()}><option value="auto">Auto detect</option><option value="idle">Idle</option><option value="walk">Walk</option><option value="run">Run</option><option value="approach">Approach</option><option value="talk">Talk</option><option value="look">Look</option><option value="lead-turn">Lead turns</option><option value="other-turn">Friend turns</option><option value="appear-behind">Appear behind</option></select></label><label>FACE<select value={s.expression||"auto"} onChange={e=>editScene(s.id,{expression:e.target.value})} onClick={e=>e.stopPropagation()}><option value="auto">Auto face</option><option value="neutral">Neutral</option><option value="happy">Happy</option><option value="sad">Sad</option><option value="scared">Scared</option><option value="surprised">Surprised</option><option value="angry">Angry</option></select></label><label>ROLE<select value={s.speaker||"narrator"} onChange={e=>editScene(s.id,{speaker:e.target.value})} onClick={e=>e.stopPropagation()}><option value="narrator">Narrator</option><option value="lead">Lead</option><option value="friend">Friend</option></select></label><label className="scene-duration">SEC<input type="number" min="2" max="15" value={s.duration} onChange={e=>editScene(s.id,{duration:Math.max(2,Math.min(15,Number(e.target.value)||2))})} onClick={e=>e.stopPropagation()}/></label></div></div><div className="scene-row-actions"><button className="tiny-icon" title="Move scene up" disabled={i===0} onClick={e=>{e.stopPropagation();changeScenes(old=>{const next=[...old];[next[i-1],next[i]]=[next[i],next[i-1]];return next;},{timingChanged:true,nextActive:i-1})}}><ChevronUp size={14}/></button><button className="tiny-icon" title="Move scene down" disabled={i===scenes.length-1} onClick={e=>{e.stopPropagation();changeScenes(old=>{const next=[...old];[next[i],next[i+1]]=[next[i+1],next[i]];return next;},{timingChanged:true,nextActive:i+1})}}><ChevronDown size={14}/></button><button className="tiny-icon" title="Delete scene" onClick={e=>{e.stopPropagation();changeScenes(old=>old.filter(x=>x.id!==s.id),{timingChanged:true,nextActive:Math.max(0,Math.min(active,scenes.length-2))})}}><Trash2 size={14}/></button></div></div>)}</div>}
+       {scenes.length===0?<div className="empty">Your scenes will appear here after you generate them.</div>:<div className="scene-list">{scenes.map((s,i)=><div className={`scene-row ${active===i?'selected':''}`} key={s.id} onClick={()=>selectScene(i)}><div className="scene-thumb" style={{background:`linear-gradient(145deg,${s.color}66,#151a2a)`}}><span>{String(i+1).padStart(2,'0')}</span><div className="mini-avatar"/></div><div className="scene-info"><b>{s.title}</b><input value={s.text} onChange={e=>editScene(s.id,{text:e.target.value})} onClick={e=>e.stopPropagation()}/><div className="scene-edit-grid"><label>ACTION<select value={s.action||"auto"} onChange={e=>editScene(s.id,{action:e.target.value})} onClick={e=>e.stopPropagation()}><option value="auto">Auto detect</option>{[...actions,'lead-turn','other-turn'].map(action=><option key={action} value={action}>{action}</option>)}</select></label><label>FACE<select value={s.expression||"auto"} onChange={e=>editScene(s.id,{expression:e.target.value})} onClick={e=>e.stopPropagation()}><option value="auto">Auto face</option><option value="neutral">Neutral</option><option value="happy">Happy</option><option value="sad">Sad</option><option value="scared">Scared</option><option value="surprised">Surprised</option><option value="angry">Angry</option></select></label><label>ROLE<select value={s.speaker||"narrator"} onChange={e=>editScene(s.id,{speaker:e.target.value})} onClick={e=>e.stopPropagation()}><option value="narrator">Narrator</option><option value="lead">Lead</option><option value="friend">Friend</option></select></label><label className="scene-duration">SEC<input type="number" min="2" max="15" value={s.duration} onChange={e=>editScene(s.id,{duration:Math.max(2,Math.min(15,Number(e.target.value)||2))})} onClick={e=>e.stopPropagation()}/></label></div></div><div className="scene-row-actions"><button className="tiny-icon" title="Move scene up" disabled={i===0} onClick={e=>{e.stopPropagation();changeScenes(old=>{const next=[...old];[next[i-1],next[i]]=[next[i],next[i-1]];return next;},{timingChanged:true,nextActive:i-1})}}><ChevronUp size={14}/></button><button className="tiny-icon" title="Move scene down" disabled={i===scenes.length-1} onClick={e=>{e.stopPropagation();changeScenes(old=>{const next=[...old];[next[i],next[i+1]]=[next[i+1],next[i]];return next;},{timingChanged:true,nextActive:i+1})}}><ChevronDown size={14}/></button><button className="tiny-icon" title="Delete scene" onClick={e=>{e.stopPropagation();changeScenes(old=>old.filter(x=>x.id!==s.id),{timingChanged:true,nextActive:Math.max(0,Math.min(active,scenes.length-2))})}}><Trash2 size={14}/></button></div></div>)}</div>}
       </div>
      </div>
      <div className="right-col"><div className="panel preview-panel"><div className="panel-head"><div className="panel-title"><span className="step">3</span><div><b>Video preview</b><small>{previewEnabled?'Live scene preview':'Editor mode'}</small></div></div><div className="preview-selects"><button type="button" className="text-btn" disabled={exporting} onClick={()=>{if(exportLock.current)return;if(playingRef.current)stop();setGraphicsError('');setPreviewEnabled(v=>!v);setStatus(previewEnabled?'3D paused · scene editing is available':'Starting the 3D preview…');}}>{previewEnabled?'Pause 3D':'Enable 3D'}</button><select aria-label="Camera framing" value={cameraStyle} disabled={exporting} onChange={e=>setCameraStyle(e.target.value)}><option value="cinematic">Cinematic</option><option value="wide">Wide shot</option><option value="close">Close-up</option></select><select aria-label="Environment lighting" value={environment} disabled={exporting} onChange={e=>setEnvironment(e.target.value)}><option value="day">Day</option><option value="sunset">Sunset</option><option value="night">Night</option></select><select aria-label="Video format" value={format} disabled={exporting} onChange={e=>setFormat(e.target.value)}><option>9:16</option><option>16:9</option><option>1:1</option></select></div></div>{previewEnabled?<div className="preview-stage" style={{aspectRatio:`${ratio[0]}/${ratio[1]}`}}><div ref={viewportRef} className="town-viewport"/>{graphicsError&&<div role="status" style={{position:'absolute',inset:0,zIndex:2,display:'grid',alignContent:'center',padding:16,background:'#111521',color:'#dce0f3',textAlign:'center',fontSize:12}}>{graphicsError}</div>}{!graphicsError&&captions&&current&&<div className="town-caption">{current.captionOverride??current.text}</div>}<div className="preview-overlay"><span className="live-dot"/> PREVIEW</div>{!graphicsError&&<button className="play-float" onClick={play}>{playing?<Pause size={19}/>:<Play size={19} fill="currentColor"/>}</button>}</div>:<div className="empty">3D rendering paused. You can edit scenes and generate narration. Enable 3D before playing or exporting.</div>}<div className="timeline"><div className="timeline-top"><span>SCENE {String(active+1).padStart(2,'0')} / {String(scenes.length).padStart(2,'0')}</span><span>{current?.duration||0}.0s · {current?.action&&current.action!=='auto'?current.action:'auto action'}</span></div><div className="track">{scenes.map((s,i)=><button key={s.id} title={`${s.title} · ${s.duration}s · ${s.action||"auto"}`} onClick={()=>selectScene(i)} className={i===active?'active':''} style={{flex:s.duration,background:i===active?'#7785ff':s.color}}/>)}</div><div className="timeline-lanes" style={{display:'grid',gap:8}}>
  {[
  ['ACTOR','actorOverride',[['','Automatic'],['lead','Blue'],['other','Red'],['extra0','Green'],['extra1','Yellow'],['extra2','Purple']]],
- ['ACTION','action',['auto','idle','walk','run','approach','talk','look','eat','kick','pass','dribble','shoot','bounce'].map(v=>[v,v])],
+ ['ACTION','action',[['auto','Automatic'],...choices,['lead-turn','Lead turns'],['other-turn','Friend turns']]],
+ ['TARGET','targetOverride',[['','Automatic'],...castOptions]],
+ ['PARTNER','partnerActor',[['','Automatic'],...castOptions]],
+ ['PARALLEL ACTION','partnerAction',[['auto','From script'],...choices]],
  ['EXPRESSION','expression',['auto','neutral','happy','sad','angry','surprised','scared'].map(v=>[v,v])],
  ['CAMERA','cameraOverride',[['','Automatic'],['wide','Wide'],['close','Close-up'],['cinematic','Cinematic']]],
  ['LOCATION','locationOverride',[['','Automatic'],...['road','house','park','shop','cafe','sports','interior','classroom'].map(v=>[v,v])]]
  ].map(([label,key,options])=><label key={key} style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8}}><b>{label}</b><select aria-label={label} value={current?.[key]??options[0][0]} onChange={e=>{const value=e.target.value;if(current)editScene(current.id,{[key]:value});}}>{options.map(([v,name])=><option key={v} value={v}>{name}</option>)}</select></label>)}
  <label style={{display:'grid',gap:4}}><b>CAPTION</b><textarea aria-label="Scene caption" value={current?.captionOverride??current?.text??''} onChange={e=>{const value=e.target.value;if(current)editScene(current.id,{captionOverride:value});}}/></label>
  <label style={{display:'grid',gap:4}}><b>DURATION (seconds)</b><input type="number" min=".5" max="120" step=".1" value={current?.duration||3} onChange={e=>{const value=Number(e.target.value);if(current&&value>=.5&&value<=120)editScene(current.id,{duration:value});}}/></label>
+ {analysis.actions[active]?.tracks.map((track,i)=>track.length>0&&<div key={ids[i]}><b>{names[i]}</b><span>{track.map(e=>e.action+(['pass','point','approach','look'].includes(e.action)?' → '+names[e.target]:'')).join(' · ')}</span></div>)}
  <div><b>AUDIO</b><span>{audioTrack?.name||'Generated on export'}</span></div>
- </div><div className="timeline-help">Select a clip to edit it · reorder scenes with ↑ ↓ · adjust each clip’s duration and action</div></div><div className="render-settings"><div className="setting-row"><div className="setting-icon"><Mic2 size={16}/></div><div className="setting-copy"><b>Narration</b><small>Use generated narration or uploaded audio in the exported video</small></div><label className="switch"><input type="checkbox" checked={voice} disabled={exporting} onChange={e=>setVoice(e.target.checked)}/><span/></label></div><div className="setting-row"><div className="setting-icon"><Captions size={16}/></div><div className="setting-copy"><b>Subtitles</b><small>On-screen script captions</small></div><label className="switch"><input type="checkbox" checked={captions} disabled={exporting} onChange={e=>setCaptions(e.target.checked)}/><span/></label></div><div className="voice-select"><label>VOICE</label><select value={voiceName} onChange={e=>setVoiceName(e.target.value)}><option>Default voice</option>{voices.map(v=><option key={v.name}>{v.name}</option>)}</select><label>SPEED</label><select value={rate} onChange={e=>setRate(Number(e.target.value))}><option value="0.8">0.8×</option><option value="1">1×</option><option value="1.15">1.15×</option><option value="1.3">1.3×</option></select></div><div className="studio-controls"><div className="outfit-row"><label>LEAD OUTFIT</label><select value={leadColor} disabled={exporting} onChange={e=>setLeadColor(e.target.value)}><option value="#2878d0">Blue</option><option value="#6d55c7">Purple</option><option value="#29976d">Green</option><option value="#d07835">Orange</option><option value="#333b4c">Black</option></select><label>FRIEND</label><select value={friendColor} disabled={exporting} onChange={e=>setFriendColor(e.target.value)}><option value="#bd4e56">Red</option><option value="#2878d0">Blue</option><option value="#6d55c7">Purple</option><option value="#29976d">Green</option><option value="#333b4c">Black</option></select></div><div className="audio-row"><label>VOICEOVER / MUSIC TRACK</label><button className="btn secondary" type="button" disabled={exporting||generatingVoice||!scenes.length} onClick={()=>generateAINarration()}><Mic2 size={15}/>{generatingVoice?'Generating AI voice…':'Generate AI narration'}</button><input type="file" disabled={exporting||generatingVoice} accept="audio/*" onChange={e=>{const file=e.target.files?.[0];if(file){voiceEnvelopeRef.current=null;if(audioUrl)URL.revokeObjectURL(audioUrl);setAudioTrack(file);setAudioUrl(URL.createObjectURL(file));setStatus('Audio track ready for export')}}}/>{audioUrl&&audioTrack&&<div style={{display:'grid',gap:8,margin:'8px 0'}}><audio controls preload="metadata" src={audioUrl} style={{width:'100%'}}/><a className="btn secondary" href={audioUrl} download={audioTrack instanceof File?audioTrack.name:'frameforge-narration.wav'}>{audioTrack instanceof File?'Download original audio':'Download Narration (.wav)'}</a><small>Original audio before video encoding. Test with the preview stopped.</small></div>}{audioTrack&&<div className="audio-file"><span>{audioTrack.name}</span><button className="text-btn" disabled={exporting||generatingVoice} onClick={()=>{clearAudio();setStatus('Uploaded audio removed')}}>Remove</button></div>}<small>Uploaded audio is mixed into exports when supported. Audio files are session-only.</small></div></div></div><div style={{display:"flex",gap:8,flexWrap:"wrap",margin:"12px 0"}}><label>Resolution <select disabled={exporting} value={exportResolution} onChange={e=>setExportResolution(Number(e.target.value))}><option value={480}>480p</option>{!mobile&&<><option value={720}>720p</option><option value={1080}>1080p</option></>}</select></label><label>FPS <select disabled={exporting} value={exportFps} onChange={e=>setExportFps(Number(e.target.value))}><option>24</option>{!mobile&&<><option>30</option><option>60</option></>}</select></label><label>Format <select disabled={exporting} value={exportFormat} onChange={e=>setExportFormat(e.target.value)}><option value="auto">Auto</option><option value="mp4">MP4</option><option value="webm">WebM</option></select></label></div>{exporting&&<div><div style={{fontSize:12,marginBottom:5}}>Keep this tab visible until the video is ready.</div><progress max="100" value={exportProgress}/><span> {exportProgress}% </span></div>}{(exporting||generatingVoice)&&<button className="btn secondary" onClick={cancelJob}>Cancel</button>}<button className="btn export" disabled={exporting||generatingVoice||!scenes.length||!previewEnabled||!!graphicsError} onClick={exportVideo}><Download size={17}/> Export video <span>MP4 / WEBM</span></button>{download&&<a className="btn secondary" href={download.url} download={download.name}>Save last video · {download.name.split('.').pop().toUpperCase()}</a>}<div className="status" role="status" style={{fontSize:12}}><span className="dot"/> {status}</div></div></div>
+ </div><div className="timeline-help">Use “while” for simultaneous actions and “then” for a sequence. Set Partner and Parallel action to add a second performer. Target selects who receives a pass or gesture.</div></div><div className="render-settings"><div className="setting-row"><div className="setting-icon"><Mic2 size={16}/></div><div className="setting-copy"><b>Narration</b><small>Use generated narration or uploaded audio in the exported video</small></div><label className="switch"><input type="checkbox" checked={voice} disabled={exporting} onChange={e=>setVoice(e.target.checked)}/><span/></label></div><div className="setting-row"><div className="setting-icon"><Captions size={16}/></div><div className="setting-copy"><b>Subtitles</b><small>On-screen script captions</small></div><label className="switch"><input type="checkbox" checked={captions} disabled={exporting} onChange={e=>setCaptions(e.target.checked)}/><span/></label></div><div className="voice-select"><label>VOICE</label><select value={voiceName} onChange={e=>setVoiceName(e.target.value)}><option>Default voice</option>{voices.map(v=><option key={v.name}>{v.name}</option>)}</select><label>SPEED</label><select value={rate} onChange={e=>setRate(Number(e.target.value))}><option value="0.8">0.8×</option><option value="1">1×</option><option value="1.15">1.15×</option><option value="1.3">1.3×</option></select></div><div className="studio-controls"><div className="outfit-row"><label>LEAD OUTFIT</label><select value={leadColor} disabled={exporting} onChange={e=>setLeadColor(e.target.value)}><option value="#2878d0">Blue</option><option value="#6d55c7">Purple</option><option value="#29976d">Green</option><option value="#d07835">Orange</option><option value="#333b4c">Black</option></select><label>FRIEND</label><select value={friendColor} disabled={exporting} onChange={e=>setFriendColor(e.target.value)}><option value="#bd4e56">Red</option><option value="#2878d0">Blue</option><option value="#6d55c7">Purple</option><option value="#29976d">Green</option><option value="#333b4c">Black</option></select></div><div className="audio-row"><label>VOICEOVER / MUSIC TRACK</label><button className="btn secondary" type="button" disabled={exporting||generatingVoice||!scenes.length} onClick={()=>generateAINarration()}><Mic2 size={15}/>{generatingVoice?'Generating AI voice…':'Generate AI narration'}</button><input type="file" disabled={exporting||generatingVoice} accept="audio/*" onChange={e=>{const file=e.target.files?.[0];if(file){voiceEnvelopeRef.current=null;if(audioUrl)URL.revokeObjectURL(audioUrl);setAudioTrack(file);setAudioUrl(URL.createObjectURL(file));setStatus('Audio track ready for export')}}}/>{audioUrl&&audioTrack&&<div style={{display:'grid',gap:8,margin:'8px 0'}}><audio controls preload="metadata" src={audioUrl} style={{width:'100%'}}/><a className="btn secondary" href={audioUrl} download={audioTrack instanceof File?audioTrack.name:'frameforge-narration.wav'}>{audioTrack instanceof File?'Download original audio':'Download Narration (.wav)'}</a><small>Original audio before video encoding. Test with the preview stopped.</small></div>}{audioTrack&&<div className="audio-file"><span>{audioTrack.name}</span><button className="text-btn" disabled={exporting||generatingVoice} onClick={()=>{clearAudio();setStatus('Uploaded audio removed')}}>Remove</button></div>}<small>Uploaded audio is mixed into exports when supported. Audio files are session-only.</small></div></div></div><div style={{display:"flex",gap:8,flexWrap:"wrap",margin:"12px 0"}}><label>Resolution <select disabled={exporting} value={exportResolution} onChange={e=>setExportResolution(Number(e.target.value))}><option value={480}>480p</option>{!mobile&&<><option value={720}>720p</option><option value={1080}>1080p</option></>}</select></label><label>FPS <select disabled={exporting} value={exportFps} onChange={e=>setExportFps(Number(e.target.value))}><option>24</option>{!mobile&&<><option>30</option><option>60</option></>}</select></label><label>Format <select disabled={exporting} value={exportFormat} onChange={e=>setExportFormat(e.target.value)}><option value="auto">Auto</option><option value="mp4">MP4</option><option value="webm">WebM</option></select></label></div>{exporting&&<div><div style={{fontSize:12,marginBottom:5}}>Keep this tab visible until the video is ready.</div><progress max="100" value={exportProgress}/><span> {exportProgress}% </span></div>}{(exporting||generatingVoice)&&<button className="btn secondary" onClick={cancelJob}>Cancel</button>}<button className="btn export" disabled={exporting||generatingVoice||!scenes.length||!previewEnabled||!!graphicsError} onClick={exportVideo}><Download size={17}/> Export video <span>MP4 / WEBM</span></button>{download&&<a className="btn secondary" href={download.url} download={download.name}>Save last video · {download.name.split('.').pop().toUpperCase()}</a>}<div className="status" role="status" style={{fontSize:12}}><span className="dot"/> {status}</div></div></div>
     </div>
     <div className="notice"><Sparkles size={16}/><div><b>Free-first workflow</b><p>Camera shots now vary by scene. Exported subtitles are burned into the video, and an uploaded voiceover or music track can be mixed in when your browser supports audio capture. MP4 is used only when supported; otherwise FrameForge exports WebM. Browser speech playback remains preview-only.</p></div></div>
    </section>

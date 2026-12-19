@@ -1,0 +1,277 @@
+// Compile once per edit. Runtime sampling never searches the script or simulates earlier frames.
+export const ids=['lead','other','extra0','extra1','extra2'];
+export const names=['Blue','Red','Green','Yellow','Purple'];
+export const actions=['idle','walk','run','approach','wave','point','nod','shake','jump','clap','talk','look','turn','hold','eat','kick','pass','dribble','shoot','bounce','catch','appear-behind'];
+export const sports=new Set(['kick','pass','dribble','shoot','bounce','catch']);
+const words={
+ walk:'walk walks walked walking step steps stepped stepping went stroll strolled strolls strolling',
+ run:'run runs running ran sprint sprints sprinted sprinting chase chases chased chasing fled escaped',
+ approach:'approach approaches approached approaching', wave:'wave waves waved waving greet greets greeted',
+ point:'point points pointed pointing', nod:'nod nods nodded nodding',shake:'shake shakes shook shaking',
+ jump:'jump jumps jumped jumping leap leaps leaped leapt hop hops hopped', clap:'clap claps clapped clapping applaud applauded',
+ talk:'ask asks asked asking say says said saying shout shouts shouted yell yelled whisper whispered call called reply replied replies speak speaks spoke talking talk talks tell tells told',
+ look:'look looks looked looking stare stared stares watch watches watched saw see sees notice noticed',
+ turn:'turn turns turned turning',hold:'hold holds held holding grab grabs grabbed carry carries carried carrying',
+ eat:'eat eats ate eating bite bites bit biting',kick:'kick kicks kicked kicking',pass:'pass passes passed passing',
+ dribble:'dribble dribbles dribbled dribbling',shoot:'shoot shoots shot shooting',bounce:'bounce bounces bounced bouncing',
+ catch:'catch catches caught catching',idle:'stop stops stopped wait waits waited rest rests stood stands standing'
+};
+const verbs=new Map(Object.entries(words).flatMap(([key,list])=>list.split(' ').map(w=>[w,key])));
+const aliases={blue:'lead',red:'other',green:'extra0',yellow:'extra1',purple:'extra2',i:'lead',me:'lead',myself:'lead',he:'other',she:'other',him:'other',her:'other',friend:'other',noob:'other'};
+const tokens=/\b[a-z]+(?:'[a-z]+)?\b|[,;.!?]/g;
+const clamp=(v,a=0,b=1)=>Math.min(b,Math.max(a,v));
+const ease=v=>{v=clamp(v);return v*v*(3-2*v)};
+const mix=(a,b,t)=>a+(b-a)*t;
+const arc=(a,b,t)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*t;
+const moving=new Set(['approach','walk','run','dribble']);
+const anchors={road:[0,7],house:[-30,40],park:[39,-32],shop:[4,-52],cafe:[-30,-56],sports:[35,65],interior:[-64,68],classroom:[-65,-60]};
+const defaultTarget=id=>id==='lead'?'other':'lead';
+
+export function parse(text,duration=4){
+ const input=text.toLowerCase().replace(/[’]/g,"'").replace(/["“]([^"”]+)["”]/g,' dialogue ')
+  .replace(/\b(?:came|moved) closer\b/g,'approached').replace(/standing behind/g,'behindpose')
+  .replace(/\b(?:pick|picks|picked) up\b/g,'grabbed').replace(/\b(?:looked back|turned back)\b/g,'turned around');
+ const list=input.match(tokens)||[], beats=[];
+ let shared=null,subject='lead',pending=null,current=null,join='',negative=false,modifier='',together=false;
+ for(let i=0;i<list.length;i++){
+  const w=list[i],next=list[i+1];
+  if(['while','as','meanwhile','simultaneously','and','then','before','afterwards','but',';',',','.','!','?'].includes(w)){
+   if(w==='and'&&pending)shared=pending;
+   if(w!=='and'||join!=='then')join=w;
+   if(w!=='and')negative=false;
+   pending=null;continue;
+  }
+  if(['never','not',"didn't","won't","don't","doesn't","can't"].includes(w)){negative=true;continue}
+  if(['slowly','quickly','fast','gently'].includes(w)){modifier=w;continue}
+  if(['both','they','we'].includes(w)){together=true;continue}
+  if(w==='together')continue;
+  if(Object.hasOwn(aliases,w)){
+   if(w==='friend'&&aliases[list[i-1]])continue;
+   if(current&&!join&&!pending&&aliases[w]!==subject){current.target=aliases[w];continue}
+   pending=aliases[w];continue;
+  }
+  if(w==='left'||w==='right'||w==='away'||w==='around'){
+   if(current&&!join)current.direction=w;continue;
+  }
+  let action=w==='behindpose'?'appear-behind':w==='dialogue'?'talk':verbs.get(w);
+  if(!action)continue;
+  if(negative){subject=pending||subject;pending=null;continue;}
+  if(w==='dialogue'&&current?.action==='talk')continue;
+  if(action==='pass'&&['time','away','by'].includes(next))continue;
+  if(action==='shoot'&&next==='video')continue;
+  if(action==='walk'&&(next==='up'||(['towards','toward','to'].includes(next)&&list.slice(i+2,i+5).some(k=>Object.hasOwn(aliases,k)))))action='approach';
+  if(action==='run'&&['toward','towards','to'].includes(next))modifier='toward';
+  const actor=pending||subject;
+  const parallel=['while','as','meanwhile','simultaneously'].includes(join)||join==='and'&&actor!==subject;
+  if(!beats.length||!parallel||beats.at(-1).some(e=>e.actor===actor))beats.push([]);
+  current={actor,action,modifier};beats.at(-1).push(current);
+  if(together||shared){
+    const second=shared||defaultTarget(actor);
+    if(second!==actor)beats.at(-1).push({...current,actor:second});
+  }
+  shared=null;
+  subject=actor;pending=null;modifier='';join='';together=false;
+ }
+ if(!beats.length)beats.push([{actor:pending||subject,action:'idle'}]);
+ const weights=beats.map(group=>Math.max(...group.map(e=>moving.has(e.action)?1.65:e.action==='talk'?1.4:1)));
+ const total=weights.reduce((a,b)=>a+b,0);
+ let cursor=0;
+ return beats.flatMap((group,i)=>{
+   const start=cursor;cursor=i===beats.length-1?duration:cursor+duration*weights[i]/total;
+   return group.map(e=>({...e,start,end:cursor}));
+ });
+}
+
+export function resolveActions(item,parsed){
+ const forced=item.action&&item.action!=='auto';
+ const primary=item.actorOverride||(item.speaker==='friend'?'other':item.speaker==='lead'?'lead':null);
+ const events=forced?[{action:item.action,actor:primary||(item.action==='other-turn'?'other':item.action==='lead-turn'?'lead':parsed[0].actor),target:parsed[0].target,start:0,end:item.duration}]:parsed;
+ const out=events.map(e=>{
+   const actor=item.actorOverride&&e.actor===events[0].actor?item.actorOverride:
+     item.actorOverride&&e.actor===item.actorOverride?events[0].actor:
+     (e.action==='talk'&&item.speaker!=='narrator'&&primary)||e.actor;
+   const target=item.targetOverride||e.target;
+   return {...e,actor,action:e.action.endsWith('-turn')?'turn':e.action,target:target===actor?undefined:target};
+ });
+ if(item.partnerAction&&item.partnerAction!=='auto'){
+   const actor=item.partnerActor||defaultTarget(out[0].actor);
+   if(actor!==out[0].actor){
+     const other=out.filter(e=>e.actor!==actor);
+     return [...other,{actor,action:item.partnerAction,start:0,end:item.duration}];
+   }
+ }
+ return out;
+}
+
+function formation(location,order){
+ const [x,z]=anchors[location]||anchors.road;
+ const slots=[[-1.75,0],[1.75,.12],[-4.6,-1.3],[4.6,-1.3],[0,-3.3]];
+ return ids.map(id=>{
+   const [dx,dz]=slots[order.indexOf(id)];
+   return {x:x+dx,z:z+dz,yaw:-dx*.16};
+ });
+}
+export function compile(plans,events){
+ let previous,location,owner=null;
+ return plans.map((plan,i)=>{
+   const clips=events[i], tracks=ids.map(()=>[]);
+   const same=previous&&location===plan.location;
+   if(!same)owner=null;
+   const participants=new Set();
+   for(const clip of clips){
+     participants.add(clip.actor);
+     if(clip.target)participants.add(clip.target);
+     else if(['approach','pass','look','point','appear-behind'].includes(clip.action))participants.add(defaultTarget(clip.actor));
+   }
+   const start=same?previous:formation(plan.location,[...new Set([...participants,...ids])]);
+   const end=start.slice();
+   const [cx,cz]=anchors[plan.location]||anchors.road;
+   const visible=ids.map((id,n)=>participants.has(id)||(plan.extras>0&&n<2+plan.extras)||
+     (!plan.named&&n<2));
+   const initialOwner=owner;
+   for(const e of clips){
+     const n=ids.indexOf(e.actor),target=ids.indexOf(e.target||defaultTarget(e.actor));
+     const from=end[n],to={...from},peer=end[target];
+     const dx=peer.x-from.x,dz=peer.z-from.z,d=Math.hypot(dx,dz);
+     const span=e.end-e.start;
+     const run=e.action==='run',toward=e.action==='approach'||(e.modifier==='toward'&&e.target)||(e.target&&moving.has(e.action)&&e.direction!=='away');
+     if(moving.has(e.action)){
+       const speed=(run?4.3:1.85)*(['gently','slowly'].includes(e.modifier)?.58:['quickly','fast'].includes(e.modifier)?1.35:1);
+       let travel=Math.min(span*speed,run?8:4.6);
+       let yaw=e.direction==='left'?-1.35:e.direction==='right'?1.35:e.direction==='away'?Math.atan2(-dx,-dz):n%2?0.62:-0.62;
+       if(toward){yaw=Math.atan2(dx,dz);travel=Math.min(travel,Math.max(0,d-2.55));}
+       const indoor=['interior','classroom'].includes(plan.location);
+       const bound=indoor?5:8;
+       if(!toward&&!e.direction&&Math.abs(from.z-cz)>=(indoor?1.8:6.8))yaw=Math.PI-yaw;
+       to.x=cx+clamp(from.x-cx+Math.sin(yaw)*travel,-bound,bound);
+       to.z=cz+clamp(from.z-cz+Math.cos(yaw)*travel,-4,indoor?2:7);
+       // Stop before entering another performer's personal space.
+       for(let j=0;j<end.length;j++){
+         if(n===j||!visible[j])continue;
+         const vx=to.x-from.x,vz=to.z-from.z,ox=end[j].x-from.x,oz=end[j].z-from.z;
+         const len=Math.hypot(vx,vz);if(len<.01)continue;
+         const along=(ox*vx+oz*vz)/len,side=Math.abs(ox*vz-oz*vx)/len;
+         if(side<2.16&&along>0){
+           const limit=clamp((along-Math.sqrt(2.16**2-side**2))/len);
+           to.x=from.x+vx*limit;to.z=from.z+vz*limit;
+         }
+       }
+       if(Math.hypot(to.x-from.x,to.z-from.z)>.01)to.yaw=Math.atan2(to.x-from.x,to.z-from.z);
+     }else if(e.action==='turn'&&!e.target)to.yaw+=e.direction==='left'?-Math.PI/2:e.direction==='right'?Math.PI/2:Math.PI;
+     else if(e.action==='appear-behind'){to.x=peer.x;to.z=peer.z-2.5;to.yaw=0;}
+     else if(['pass','look','point','turn'].includes(e.action)||e.target)to.yaw=Math.atan2(dx,dz);
+     else if(e.action==='shoot'||e.action==='kick')to.yaw=Math.atan2(35-from.x,79-from.z);
+     else if(['wave','eat','talk','clap','nod','shake'].includes(e.action))to.yaw=clamp(from.yaw,-.65,.65);
+     if(e.action==='pass'&&!clips.some(c=>c.actor===ids[target]&&c.start<e.end&&c.end>e.start)){
+       const facing={...peer,yaw:Math.atan2(-dx,-dz)};
+       tracks[target].push({actor:ids[target],action:'receive',n:target,target:n,start:e.start,end:e.end,from:peer,to:facing,distance:0});
+       end[target]=facing;
+     }
+     const clip={...e,n,target,basket:plan.ballType==='basketball',from,to,distance:Math.hypot(to.x-from.x,to.z-from.z)};
+     tracks[n].push(clip);end[n]=to;
+     if(sports.has(e.action))owner=e.action==='pass'?target:['kick','shoot'].includes(e.action)?null:n;
+   }
+   previous=end;location=plan.location;
+   return {tracks,start,visible,initialOwner,location};
+ });
+}
+
+export function sampleTrack(track,start,time){
+ let pose=start;
+ for(const e of track){
+   if(time<e.start)break;
+   if(time>=e.end){pose=e.to;continue}
+   const span=e.end-e.start,u=clamp((time-e.start)/span);
+   const ramp=Math.min(.22,.32/span);
+   const p=u<ramp?u*u/(2*ramp):u>1-ramp?1-ramp-(1-u)**2/(2*ramp):u-ramp/2;
+   const f=p/(1-ramp),w=ease(u/ramp)*ease((1-u)/ramp);
+   return {x:mix(e.from.x,e.to.x,f),z:mix(e.from.z,e.to.z,f),yaw:arc(e.from.yaw,e.to.yaw,ease(u/Math.min(.45,.42/span))),e,u,w,distance:f*e.distance};
+ }
+ return {...pose,u:0,w:0,distance:0};
+}
+
+// Foot travel is driven by distance, so playback speed and frame rate do not change the stride.
+export function poseRig(rig,state,time,index,ground,receiving=0){
+ const {x,z,yaw,e,u,w,distance}=state,action=e?.action;
+ const run=action==='run',stride=run?2.95:1.92;
+ const gait=e?.distance>.01&&moving.has(action)?w:0;
+ const phase=distance/stride+index*.5;
+ const wave=Math.cos((phase-(run?.185:.29))*Math.PI*2),breath=Math.sin(time*2.35+index*1.6);
+ const jump=action==='jump'?Math.sin(Math.PI*clamp((u-.16)/.68)):0;
+ const crouch=action==='jump'?Math.sin(Math.PI*u)**2*(1-jump)*.38:0;
+ const scale=rig.group.scale.x;
+ const bob=gait*((run?.13:.055)*wave*wave-.07);
+ rig.group.position.set(x,ground+scale*(bob+jump*.94-crouch),z);
+ rig.group.rotation.y=yaw;
+ rig.spine.rotation.set(gait*(run?.22:.065)+crouch*.8+breath*.008,-wave*gait*.11,wave*gait*.045);
+ rig.headGroup.rotation.set(breath*.018+(action==='nod'?w*.28*Math.sin(4*Math.PI*u):0),
+   Math.sin(time*.78+index)*.055+(action==='shake'?w*.42*Math.sin(5*Math.PI*u):0),.018*breath);
+ const pulse=Math.sin(2*Math.PI*u);
+ for(const side of [-1,1]){
+   const leg=side<0?rig.leftLeg:rig.rightLeg,arm=side<0?rig.leftArm:rig.rightArm;
+   const cycle=(phase+(side<0?.5:0))%1,stance=run?.37:.58;
+   const lift=clamp((cycle-stance)/(1-stance));
+   const range=stride*stance/(2*scale);
+   const footZ=gait*range*(cycle<stance?1-2*cycle/stance:2*ease(lift)-1);
+   const footY=clamp(.94+bob-crouch-gait*(run?.43:.2)*Math.sin(Math.PI*lift)**2-jump*.22,.38,.95);
+   // Two bone inverse kinematics, with a level ankle through the support phase.
+   const a=.513,b=.437,d=clamp(Math.hypot(footZ,footY),.08,a+b);
+   let thigh=-Math.atan2(footZ,footY)-Math.acos(clamp((a*a+d*d-b*b)/(2*a*d),-1,1));
+   let knee=Math.PI-Math.acos(clamp((a*a+b*b-d*d)/(2*a*b),-1,1));
+   if(side===1&&(action==='kick'||action==='pass'&&!e.basket)){
+     const kick=w*(.56*Math.sin(Math.PI*clamp(u/.23))-1.16*Math.sin(Math.PI*clamp((u-.22)/.32)));
+     thigh+=kick;knee+=Math.max(0,kick);
+   }
+   leg.rotation.x=thigh;leg.elbow.rotation.x=knee;
+   leg.wrist.rotation.x=-thigh-knee+gait*.32*Math.sin(Math.PI*lift);
+   let shoulder=side*Math.cos((phase-.02)*Math.PI*2)*gait*(run?.88:.48)-jump*2.45;
+   let spread=side*(.045+jump*.33),elbow=-.09-gait*(run?1.04:.22);
+   if(action==='wave'&&side===1){shoulder-=.38*w;spread+=w*(2.48+.33*Math.sin(6*Math.PI*u));elbow-=w*.49;}
+   if(action==='point'&&side===1){shoulder-=w*1.54;spread-=w*.22;}
+   if(action==='talk'){shoulder-=w*(.48+side*.32*pulse);elbow-=w*(.8+.24*Math.cos(4*Math.PI*u));spread+=side*.19*w;}
+   if(action==='clap'){shoulder-=w*1.1;spread-=side*w*(.40+.24*Math.cos(6*Math.PI*u));elbow-=w*.72;}
+   if(action==='pass'&&e.basket){
+     const push=Math.sin(Math.PI*clamp((u-.16)/.39));
+     shoulder-=w*(.56+.93*push);elbow-=w*1.39*(1-push);spread-=side*w*.42;
+   }
+   if(action==='shoot'){shoulder-=w*(1.1+1.64*ease((u-.15)/.26));elbow-=w*(1-ease((u-.17)/.25));spread-=side*w*.37;}
+   if((action==='bounce'||action==='dribble'&&e.basket)&&side===1)shoulder-=w*(.76+.31*Math.cos(6*Math.PI*u));
+   if((action==='eat'||action==='hold')&&side===1){
+     const bite=action==='eat'?Math.sin(2*Math.PI*u)**2:0;
+     shoulder-=w*(.7+.59*bite);elbow-=w*(1.1+.86*bite);spread-=w*(.28+.52*bite);
+   }
+   const reach=Math.max(receiving,action==='catch'?w:0);
+   shoulder-=1.12*reach;elbow-=.38*reach;spread-=side*.38*reach;
+   arm.rotation.set(shoulder,0,spread,'XZY');arm.elbow.rotation.x=elbow;
+ }
+}
+
+export function sampleCast(sequence,t){
+ return sequence.tracks.map((track,n)=>sampleTrack(track,sequence.start[n],t));
+}
+export function ballPath(states,event,ground,basket){
+ const s=states[event.n],receiver=states[event.target],u=s.u;
+ const front=(p,l)=>({x:p.x+Math.sin(p.yaw)*l,z:p.z+Math.cos(p.yaw)*l});
+ const from=front(s,1.12),dest=front(receiver,1.12);
+ if(!basket&&['kick','pass'].includes(event.action)){
+   from.x+=Math.cos(s.yaw)*.32;from.z-=Math.sin(s.yaw)*.32;
+ }
+ const floor=ground+.43;
+ const pass=event.action==='pass',shot=event.action==='shoot';
+ if(pass||shot||event.action==='kick'){
+   const p=clamp((u-.34)/.58);
+   const target=pass?dest:{x:35,z:shot?79:81.4};
+   const startY=shot?ground+3.7:basket&&pass?ground+2.15:floor;
+   const endY=shot?4:basket&&pass?ground+2.15:floor;
+   return {x:mix(from.x,target.x,p),z:mix(from.z,target.z,p),
+     y:mix(startY,endY,p)+(shot?10:pass?(basket?2:.45):4.4)*p*(1-p),
+     receive:pass&&basket?ease((p-.55)/.45)*ease((1-u)/.08):0};
+ }
+ if(event.action==='bounce'||event.action==='dribble'&&basket){
+   const phase=(u*3+.5)%1;
+   return {x:from.x+Math.cos(s.yaw)*.9,z:from.z-Math.sin(s.yaw)*.9,y:floor+1.42*(1-(2*phase-1)**2)};
+ }
+ if(event.action==='catch')return {...from,y:ground+2.12};
+ const side=.3*Math.sin(s.distance*4);
+ return {x:from.x+Math.cos(s.yaw)*side,z:from.z-Math.sin(s.yaw)*side,y:floor+.07*Math.abs(Math.sin(s.distance*5))};
+}
