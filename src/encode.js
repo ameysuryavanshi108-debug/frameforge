@@ -21,8 +21,9 @@ export async function encode({timeline,sound,source,render,progress,signal,forma
   const draw=(time,dt)=>{
      signal.throwIfAborted();
      while(index<ends.length-1&&time>=ends[index])index++;
-     render(index,time,time-(ends[index-1]||0),dt);
-     ctx.drawImage(source,0,0,width,height);
+     render(index,time,time-(ends[index-1]||0),dt,width,height);
+     if(source.width!==width||source.height!==height)throw new Error('3D render size changed. Retry export.');
+     ctx.drawImage(source,0,0);
      const caption=timeline[index].captionOverride??timeline[index].text;
      if(captions&&caption){
        const fontSize=Math.max(15,Math.round(outputCanvas.width*.038));
