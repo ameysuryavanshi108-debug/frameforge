@@ -7,6 +7,10 @@ import {OrbitControls} from 'three/examples/jsm/controls/OrbitControls.js';
 import {createRoot} from 'react-dom/client';
 import {WandSparkles, Film, Mic2, Captions, Download, Play, Pause, Plus, Trash2, ChevronDown, ChevronUp, Clapperboard, Settings2, Sparkles, Volume2, RotateCcw, Check, Upload, Menu} from 'lucide-react';
 import './style.css';
+import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
+import {styles,gear,styleAvatar} from './looks.js';
+import {locations,inferLocation,extraLocations} from './locations.js';
+import {setSwitcher} from './sets.js';
 import {defaults,presets,direct,retime,voiceLine,score,schedule,heightAfterDrop} from './studio.js';
 import {createCinema} from './cinema.js';
 import {parse,resolveActions,compile,sampleCast,poseRig,ballPath,actions,ids,names,sports} from './motion.js';
@@ -51,10 +55,12 @@ function planStory(scenes,analyses){
  else if(/\b(?:another friend|third character|third friend)\b/.test(t))extras=Math.max(extras,1);
  const food=/\b(?:food|pizza|burger|sandwich|lunch|dinner|breakfast|restaurant|cafe|eat|ate|eating)\b/.test(t);
  const sport=/\b(?:football|soccer|basketball|sports|kick|kicked|ball|match)\b/.test(t);
- if(/\b(?:bedroom|living room|kitchen|inside the house|inside my house)\b/.test(t))location='interior';
+ const detected=inferLocation(t);
+ if(detected)location=detected;
+ else if(/\b(?:bedroom|living room|kitchen|inside the house|inside my house)\b/.test(t))location='interior';
  else if(/\b(?:classroom|school)\b/.test(t))location='classroom';
  else if(/\b(?:outside|street|road)\b/.test(t)&&!/house/.test(t)&&!/drop/.test(t))location='road';
- else if(sport&&!/\b(?:carry|carrying|carried|hold|held|drop|drops|dropped|picked)\b/.test(t))location='sports';
+ else if(sport&&!Object.hasOwn(extraLocations,location)&&!/\b(?:carry|carrying|carried|hold|held|drop|drops|dropped|picked)\b/.test(t))location='sports';
  else if(food)location='cafe';
  else if(/\b(?:park|playground|fountain)\b/.test(t))location='park';
  else if(/\b(?:shop|store|market)\b/.test(t))location='shop';
@@ -108,7 +114,7 @@ function analyzeScenes(scenes){
    p.ballType=ballType;
    p.named=!!scenes[i].actorOverride||/\b(blue|red|green|yellow|purple)\b/i.test(scenes[i].text);
 
-   if(!scenes[i].locationOverride&&actions[i].some(e=>sports.has(e.action)))p.location='sports';
+   if(!Object.hasOwn(extraLocations,p.location)&&!scenes[i].locationOverride&&actions[i].some(e=>sports.has(e.action)))p.location='sports';
  });
  let offset=0;
  const sequences=compile(plan,actions);
@@ -327,6 +333,14 @@ function App(){
        torso.add(part(1.15,.13,.62,'#fff2cf',0,-.42,0));
        torso.add(part(1.15,.06,.62,'#fff2cf',0,-.54,0));
      }
+     if(config.outfit==='Racer'){
+       for(const side of [-1,1])torso.add(part(.105,1.21,.045,config.accent||'#ffc755',side*.47,0,.307));
+     }
+     if(config.outfit==='Formal'){
+       torso.add(part(.43,1.16,.04,'#faf6e9',0,0,.314));
+       torso.add(part(.13,.85,.06,config.accent||'#942740',0,.06,.353));
+       const knot=part(.16,.16,.07,config.accent||'#942740',0,.415,.36);knot.rotation.z=.785;torso.add(knot);
+     }
      const neck=part(.28,.32,.3,skinColor,0,2.38,0);
      const leftArm=limb(.38,1.15,.42,shirtColor,-.77,2.18,0);
      const rightArm=limb(.38,1.15,.42,shirtColor,.77,2.18,0);
@@ -336,11 +350,10 @@ function App(){
        const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color}));
        mesh.position.set(px,py,pz);mesh.castShadow=true;mesh.receiveShadow=true;headGroup.add(mesh);return mesh;
      };
-     headPart(.82,.9,.78,skinColor,0,0,0);
+     const face=new THREE.Mesh(new RoundedBoxGeometry(.84,.91,.8,2,.098),new THREE.MeshStandardMaterial({color:skinColor}));
+     face.castShadow=true;headGroup.add(face);
      // Hair and facial features are attached to the same pivot.
-     headPart(.9,.24,.86,hairColor,0,.52,-.02);
-     headPart(.2,.32,.8,hairColor,-.36,.37,-.02);
-     headPart(.2,.32,.8,hairColor,.36,.37,-.02);
+     styleAvatar(config,castIndex-1,headGroup,torso,hairColor,shirtColor);
      if(config.outfit==='Varsity'){
        headPart(.97,.25,.93,shirtColor,0,.6,0);
        headPart(.98,.065,.54,shirtColor,0,.49,.46);
@@ -369,17 +382,18 @@ function App(){
      leftArm.wrist.add(part(.37,.115,.395,'#253446',0,.085,0));
      leftArm.wrist.add(part(.18,.15,.04,'#9addde',0,.085,.206,{roughness:.22}));
      const spine=new THREE.Group();spine.position.y=1.02;group.add(spine);
-     const trim=[part(.038,1.06,.025,'#eee9dc',0,1.63,.299),part(.36,.06,.04,'#253446',-.32,1.68,.34),part(.26,.25,.62,'#ffffff',-.25,1.95,.015),part(.26,.25,.62,'#ffffff',.25,1.95,.015),
-       part(.42,.14,.63,'#e7e9ed',0,2.22,.015),part(.22,.27,.06,'#e7e9ed',-.32,1.56,.31)];
+     const trim=[part(.034,1.06,.025,'#eee9dc',0,1.63,.299),part(.26,.055,.04,'#253446',-.32,1.68,.34),part(.22,.24,.06,'#d0dae1',-.32,1.54,.31)];
      part(1.02,.13,.6,'#26364d',0,1.02,0);
      for(const node of [torso,neck,leftArm,rightArm,headGroup,...trim]){
        spine.add(node);node.position.y-=1.02;
      }
      const earMat=new THREE.MeshStandardMaterial({color:skinColor});
      for(const side of [-1,1]){const ear=new THREE.Mesh(new THREE.BoxGeometry(.13,.22,.18),earMat);ear.position.set(side*.44,0,0);ear.castShadow=true;headGroup.add(ear);}
-     const nose=new THREE.Mesh(new THREE.BoxGeometry(.12,.13,.1),new THREE.MeshStandardMaterial({color:skinColor}));nose.position.set(0,2.73,.44);nose.castShadow=true;nose.visible=false;group.add(nose);
-     const eyeShineMat=new THREE.MeshBasicMaterial({color:'#ffffff'});
-     for(const side of [-1,1]){const shine=new THREE.Mesh(new THREE.BoxGeometry(.045,.045,.018),eyeShineMat);shine.position.set(side*.19-.035,2.84,.482);shine.visible=false;group.add(shine);}
+     const glint=new THREE.MeshBasicMaterial({color:'#fffaf2'});
+     for(const eye of [leftEye,rightEye]){
+       const dot=new THREE.Mesh(new THREE.BoxGeometry(.034,.039,.012),glint);
+       dot.position.set(-.017,.034,.021);eye.add(dot);
+     }
      return {group,spine,leftArm,rightArm,leftLeg,rightLeg,headGroup,leftEye,rightEye,mouth,smile,leftBrow,rightBrow,torso};
    };
    const leadCharacter=character(-1.15,7,leadColor,'#30231e','#c98f68',1.35);
@@ -403,6 +417,7 @@ function App(){
 
 
    const box=(w,h,d,material,x,y,z,cast=true)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);m.position.set(x,y,z);m.castShadow=cast;m.receiveShadow=true;scene.add(m);return m;};
+   const townStart=scene.children.length;
    // A connected town grid: two crossing roads with sidewalks and lane markings.
    box(15,.08,190,road,0,.05,0,false);box(190,.08,15,road,0,.06,0,false);
    box(18,.12,190,sidewalk,0,.02,0,false);box(190,.12,18,sidewalk,0,.02,0,false);
@@ -517,6 +532,8 @@ function App(){
    // Small garden plots and hedges make the blocks feel lived in.
    for(const [x,z] of [[-43,-23],[-43,22],[43,22],[43,-23]]){box(9,.55,1.1,mat('#397b3e'),x,.35,z);box(1.1,.55,8,mat('#397b3e'),x-4,.35,z);}
    cinema.furnish();
+   const movingProps=new Set([ball,...hoopParts,...meals]);
+   const switchSet=setSwitcher(scene,[ground,...scene.children.slice(townStart).filter(obj=>!movingProps.has(obj))]);
    // The paused preview is a still image, not a full-speed background WebGL loop.
    // Coalesce viewport changes and avoid reallocating unchanged drawing buffers.
    let lastSeek=-1;
@@ -612,6 +629,7 @@ function App(){
      const dt=sample?.dt??Math.min(.08,Math.max(0,elapsed-previousTime));
      previousTime=elapsed;
      const light=plan.lighting||environment;
+     switchSet(plan.location);
      cinema.update(light,plan.location,bulbMat);
      const sequence=sceneActionsRef.current[idx];
      if(!sequence){cast.forEach(c=>c.group.visible=false);shadows.forEach(m=>m.visible=false);meals.forEach(m=>m.visible=false);ball.visible=false;cinema.frame(camera,controls.target,light);renderer.render(scene,camera);return;}
@@ -907,7 +925,7 @@ function App(){
  };
  const voices=typeof speechSynthesis!=='undefined'?speechSynthesis.getVoices():[];
  return <div className="app">
-  <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">V6.0</span></div><div className="top-actions"><span className="saved"><span className="dot"/> Local autosave</span><button className="icon-btn" title="Settings" onClick={()=>{const panel=document.querySelector('.studio6');panel.open=true;panel.scrollIntoView({block:'center'});}}><Settings2 size={18}/></button><span className="avatar">F</span></div></header>
+  <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">V6.1</span></div><div className="top-actions"><span className="saved"><span className="dot"/> Local autosave</span><button className="icon-btn" title="Settings" onClick={()=>{const panel=document.querySelector('.studio6');panel.open=true;panel.scrollIntoView({block:'center'});}}><Settings2 size={18}/></button><span className="avatar">F</span></div></header>
   <main className="shell">
    <aside className="sidebar"><div className="side-label">WORKSPACE</div><button className="side-item active"><Film size={17}/> Video studio</button><button className="side-item" onClick={()=>resetProject(starter,splitScript(starter),'Sample project loaded')}><RotateCcw size={17}/> New project</button><div className="side-bottom"><div className="free-card"><Sparkles size={17}/><b>Free studio</b><p>Create story videos with tools already in your browser.</p><span>NO API KEY REQUIRED</span></div><div className="profile"><div className="avatar">F</div><div><b>My workspace</b><small>Local project</small></div><ChevronDown size={16}/></div></div></aside>
    <section className="content"><div className="page-head"><div><div className="eyebrow">FRAMEFORGE / DIRECTOR WORKSPACE</div><h1>Story studio</h1><p>Direct five characters, time each beat and mix the soundtrack.</p></div><div className="head-actions"><button className="btn secondary" onClick={()=>resetProject('',[],'New project started')}><Plus size={16}/> New</button><button className="btn primary" onClick={rebuild}><WandSparkles size={16}/> Generate scenes</button></div></div>
@@ -935,12 +953,19 @@ function App(){
  <fieldset disabled={locked}>
  <label>Character<select value={member} onChange={e=>setMember(+e.target.value)}>{names.map((name,i)=><option key={name} value={i}>{name}</option>)}</select></label>
  <label>Outfit<select aria-label="Outfit" value={profile.outfit} onChange={e=>customize({outfit:e.target.value})}>{presets.map(v=><option key={v}>{v}</option>)}</select></label>
+ <label>Hairstyle<select aria-label="Hairstyle" value={profile.style||styles[member]} onChange={e=>customize({style:e.target.value})}>{styles.map(v=><option key={v}>{v}</option>)}</select></label>
+ <label>Accessory<select aria-label="Accessory" value={profile.accessory||'None'} onChange={e=>customize({accessory:e.target.value})}>{gear.map(v=><option key={v}>{v}</option>)}</select></label>
+ <label>Accent<input type="color" value={profile.accent||'#ffc755'} onChange={e=>customize({accent:e.target.value})}/></label>
  <label>Cast voice<select value={profile.voice} onChange={e=>customize({voice:e.target.value})}><option value="af_bella">Bella</option><option value="af_heart">Heart</option></select></label>
  {['hair','skin','shirt'].map(k=><label key={k}>{k}<input type="color" value={profile[k]||[leadColor,friendColor,'#48a56b','#e4b34d','#9165c8'][member]} onChange={e=>customize({[k]:e.target.value})}/></label>)}
  <label>Music<select aria-label="Music" value={studio.music} onChange={e=>setStudio({...studio,music:e.target.value})}>{['Off','Glow','Suspense','Chase'].map(v=><option key={v}>{v}</option>)}</select></label>
  <label>Action sounds<input type="checkbox" checked={studio.effects} onChange={e=>setStudio({...studio,effects:e.target.checked})}/></label>
  <label>Mix · {studio.volume}%<input type="range" value={studio.volume} onChange={e=>setStudio({...studio,volume:+e.target.value})}/></label>
  </fieldset><small>Music and action sounds play in preview and export. The narration file contains voice only.</small></details>
+ {current&&<details className="studio6 sets61"><summary>Backgrounds · {locations.find(([id])=>id===analysis.plan[active]?.location)?.[1]||analysis.plan[active]?.location}</summary>
+ <fieldset disabled={locked}>{locations.map(([id,title])=><button key={id} className={'set61 '+id} aria-pressed={current.locationOverride===id} onClick={()=>editScene(current.id,{locationOverride:id})}>{title}</button>)}</fieldset>
+ <button className="text-btn" disabled={locked} onClick={()=>editScene(current.id,{locationOverride:''})}>Use script location</button> · <button className="text-btn" disabled={locked} onClick={()=>changeScenes(old=>old.map(s=>({...s,locationOverride:analysis.plan[active].location})))}>Apply to all scenes</button>
+ </details>}
  <div className="timeline-lanes"  style={{display:'grid',gap:8}}>
  {[
  ['NEURAL VOICE','neural',[['','Auto · cast'],['af_bella','Bella'],['af_heart','Heart']]],
@@ -952,7 +977,7 @@ function App(){
  ['PARALLEL ACTION','partnerAction',[['auto','From script'],...choices]],
  ['EXPRESSION','expression',['auto','neutral','happy','sad','angry','surprised','scared'].map(v=>[v,v])],
  ['CAMERA','cameraOverride',[['','Automatic'],['wide','Wide'],['close','Close-up'],['cinematic','Cinematic']]],
- ['LOCATION','locationOverride',[['','Automatic'],...['road','house','park','shop','cafe','sports','interior','classroom'].map(v=>[v,v])]]
+ ['LOCATION','locationOverride',[['','Automatic'],...locations.map(([v,label])=>[v,label]),...['road','house','park','shop','cafe','sports','interior','classroom'].map(v=>[v,v[0].toUpperCase()+v.slice(1)])]]
  ].map(([label,key,options])=><label key={key} style={{display:'flex',alignItems:'center',justifyContent:'space-between',gap:8}}><b>{label}</b><select aria-label={label} value={current?.[key]??options[0][0]} onChange={e=>{const value=e.target.value;if(current)editScene(current.id,{[key]:value});}}>{options.map(([v,name])=><option key={v} value={v}>{name}</option>)}</select></label>)}
  <label style={{display:'grid',gap:4}}><b>CAPTION</b><textarea aria-label="Scene caption" value={current?.captionOverride??current?.text??''} onChange={e=>{const value=e.target.value;if(current)editScene(current.id,{captionOverride:value});}}/></label>
  <label style={{display:'grid',gap:4}}><b>DURATION (seconds)</b><input type="number" min=".5" max="120" step=".1" value={current?.duration||3} onChange={e=>{const value=Number(e.target.value);if(current&&value>=.5&&value<=120)editScene(current.id,{duration:value});}}/></label>

@@ -87,3 +87,9 @@
 .app .timeline-lanes textarea{min-height:62px;resize:vertical}
 .app .timeline-lanes b{font-size:9px;color:#9caaca}
 .app .town-viewport,.app .track,.app .edit6,.app .studio6{scroll-margin-top:76px}
+.set61{background:linear-gradient(150deg,var(--a),var(--b));color:white;font:600 12px system-ui;min-height:50px;border:1px solid #ffffff30;border-radius:10px;text-shadow:0 1px 3px #121729}
+.set61[aria-pressed=true]{outline:2px solid #b7bbff;outline-offset:2px}
+.set61.beach{--a:#0189a5;--b:#906236}.set61.snow{--a:#709dbc;--b:#263b65}
+.set61.forest{--a:#378567;--b:#123735}.set61.castle{--a:#974d61;--b:#42466e}
+.set61.space{--a:#384997;--b:#0e1426}.set61.arcade{--a:#b226af;--b:#29258a}
+.set61.rooftop{--a:#51579d;--b:#aa5443}.set61.desert{--a:#c9773d;--b:#803836}
