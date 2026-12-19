@@ -18,14 +18,14 @@ export function styleAvatar(config,n,head,torso,hair,shirt){
  lock(0,.13,-.375,.88,.69,.18,hair);
  for(const k of [-1,1])lock(k*.393,.31,-.025,.15,.38,.82,hair);
  if(style==='Sweep'){
-   lock(-.13,.51,.35,.72,.225,.26,hair,.24);
-   lock(.28,.49,.34,.36,.24,.25,hair,-.49);
+   lock(-.13,cap?.45:.51,cap?.28:.35,.72,.225,.26,hair,.24);
+   lock(.28,cap?.44:.49,cap?.28:.34,.36,.24,.25,hair,-.49);
    if(!cap)lock(.02,.64,.08,.82,.18,.63,hair,.14);
  }else if(style==='Curls'){
-   const geo=new T.IcosahedronGeometry(cap?.13:.185,1);
+   const geo=new T.IcosahedronGeometry(cap?.115:.185,1);
    for(let i=0;i<9;i++){
      const a=i*2*Math.PI/9,m=new T.Mesh(geo,hairMat);
-     m.position.set(.36*Math.sin(a),.52+.055*(i%2),.34*Math.cos(a));head.add(m);
+     m.position.set(.36*Math.sin(a),(cap?.475:.52)+.055*(i%2),.34*Math.cos(a));head.add(m);
    }
  }else if(style==='Ponytail'){
    lock(0,.34,-.55,.41,.24,.33,accent);

@@ -355,7 +355,7 @@ function App(){
      // Hair and facial features are attached to the same pivot.
      styleAvatar(config,castIndex-1,headGroup,torso,hairColor,shirtColor);
      if(config.outfit==='Varsity'){
-       headPart(.97,.25,.93,shirtColor,0,.6,0);
+       headPart(1.02,.29,1.02,shirtColor,0,.6,0);
        headPart(.98,.065,.54,shirtColor,0,.49,.46);
      }
      if(config.outfit==='Street')for(const side of [-1,1])headPart(.17,.38,.35,'#292d41',side*.47,.04,0);
