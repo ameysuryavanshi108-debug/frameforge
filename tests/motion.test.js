@@ -36,12 +36,12 @@ test('a transition preserves the ending position and yaw',()=>{
  assert.ok(Math.hypot(a.x-b.x,a.z-b.z)<.001);
  assert.ok(Math.abs(Math.sin(a.yaw-b.yaw))<.001);
 });
-test('all rig transforms are finite at 24 and 60 fps',()=>{
+test('all rig transforms are finite at every export frame rate',()=>{
  const limb=()=>Object.assign(new Group(),{elbow:new Group(),wrist:new Group()});
  const rig={group:new Group(),spine:new Group(),headGroup:new Group(),leftArm:limb(),rightArm:limb(),leftLeg:limb(),rightLeg:limb()};
  for(const action of actions){
    const seq=build('Blue walks.',{action});
-   for(const fps of [24,60])for(let frame=0;frame<=4*fps;frame++){
+   for(const fps of [24,30,60,90,100])for(let frame=0;frame<=4*fps;frame++){
      const time=frame/fps;
      poseRig(rig,sampleCast(seq,time)[0],time,0,.22);
      for(const group of Object.values(rig)){

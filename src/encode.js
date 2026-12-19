@@ -16,7 +16,8 @@ export async function encode({timeline,sound,source,render,progress,signal,forma
     return duration+=seconds;
   });
   if(!duration)throw new Error('Generate scenes first.');
-  const bitrate=Math.round(width*height*fps*.14);
+  // Extra frames share visual detail. Limit file growth on high-rate exports.
+  const bitrate=Math.round(width*height*.14*Math.min(fps,Math.sqrt(60*fps)));
   const draw=(time,dt)=>{
      signal.throwIfAborted();
      while(index<ends.length-1&&time>=ends[index])index++;
@@ -95,7 +96,7 @@ export async function encode({timeline,sound,source,render,progress,signal,forma
         signal.throwIfAborted();
         progress(98,'Finishing video');
         await output.finalize();
-        return {blob:new Blob([target.buffer],{type:'video/'+extension}),extension,width,height};
+        return {blob:new Blob([target.buffer],{type:'video/'+extension}),extension,width,height,fps};
       }catch(error){
         cancel();signal.throwIfAborted();
         if(container!=='auto'||index>0)throw error;
@@ -105,6 +106,8 @@ export async function encode({timeline,sound,source,render,progress,signal,forma
     }
     // Older browsers can still record the combined canvas and Web Audio stream.
     signal.throwIfAborted();
+    // Real-time capture can silently drop frames at the screen refresh limit.
+    if(fps>=60)throw new Error('This browser cannot encode '+fps+' FPS with the selected format and audio. '+(container==='auto'?'Try 30 or 24 FPS.':'Try Auto format or choose 30 FPS.'));
     index=0;
     return await record({outputCanvas,audio,reserved,draw,fps,container,duration,signal,bitrate,width,height,progress});
   }finally{outputCanvas.width=outputCanvas.height=1;}
