@@ -1,8 +1,9 @@
+import {titleCard} from './director.js';
 import {schedule} from './studio.js';
 import {Output,BufferTarget,CanvasSource,AudioSample,AudioSampleSource,Mp4OutputFormat,WebMOutputFormat,canEncodeAudio,canEncodeVideo} from 'mediabunny';
 
 // The animation, captions and audio all use seconds from the same timeline.
-export async function encode({timeline,sound,notes=[],source,render,progress,signal,format,captions,short,fps,container,ctx:reserved}){
+export async function encode({shorts=false,timeline,sound,notes=[],source,render,progress,signal,format,captions,short,fps,container,ctx:reserved}){
   signal.throwIfAborted();
   const outputCanvas=document.createElement('canvas');
   const long=Math.round(short*16/9/2)*2;
@@ -26,7 +27,8 @@ export async function encode({timeline,sound,notes=[],source,render,progress,sig
      if(source.width!==width||source.height!==height)throw new Error('3D render size changed. Retry export.');
      ctx.drawImage(source,0,0);
      const caption=timeline[index].captionOverride??timeline[index].text;
-     if(captions&&caption){
+     if(shorts)titleCard(ctx,timeline[index],(time-(ends[index-1]||0))/timeline[index].duration);
+     else if(captions&&caption){
        const fontSize=Math.max(15,Math.round(outputCanvas.width*.038));
        const lineHeight=fontSize*1.35;
        const maxWidth=outputCanvas.width*.88;

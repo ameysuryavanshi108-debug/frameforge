@@ -1,7 +1,7 @@
 import {ids,sports} from './motion.js';
 
 export const voices=['af_bella','af_heart'];
-export const presets=['Classic','Varsity','Explorer','Street','Racer','Formal'];
+export const presets=['Classic','Varsity','Explorer','Street','Racer','Formal','Captain','Trail jacket','Pixel'];
 export const defaults={music:'Off',effects:false,volume:45,
  cast:ids.map((_,i)=>({outfit:'Classic',hair:'#382a20',skin:['#c98f68','#e0ad83','#d4a17b','#ad6f52','#edbe91'][i],voice:voices[i%2]}))};
 
@@ -68,10 +68,19 @@ export function heightAfterDrop(time,basket){
 
 // Shared score for the Web Audio preview and offline export.
 export function score(studio,sequences,scenes){
- if(!studio.effects&&studio.music==='Off'||!studio.volume)return [];
+
  const notes=[];
  const add=(at,hz,length,gain,end=hz,type='sine')=>notes.push({at,hz,length,gain:gain*studio.volume/100,end,type});
  const duration=scenes.reduce((sum,s)=>sum+Number(s.duration),0);
+ let offset=0;
+ for(const s of scenes){
+   for(const key of s.keys?.Sound||[]){
+     const [hz,end,length,type]=({Chime:[880,1320,.48,'sine'],Impact:[210,42,.24,'triangle'],Sweep:[180,940,.68,'sine'],Pulse:[340,270,.31,'triangle']})[key.v];
+     if(s.fxVolume!==0)notes.push({at:offset+Math.min(.999,key.at)*s.duration,hz,end,length,type,gain:.002*(s.fxVolume??50)});
+   }
+   offset+=s.duration;
+ }
+ if(!studio.volume)return notes;
  const theme={Glow:[261.63,329.63,392,493.88,440,392,329.63,293.66],Suspense:[110,164.81,116.54,164.81],Chase:[146.83,220,293.66,349.23,329.63,220]}[studio.music];
  if(theme){
    const beat=studio.music==='Chase'?.28:studio.music==='Glow'?.52:.8;

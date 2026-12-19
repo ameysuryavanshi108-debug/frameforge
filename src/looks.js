@@ -1,7 +1,7 @@
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-export const styles=['Sweep','Curls','Ponytail','Crop','Spikes','Classic'];
-export const gear=['None','Glasses','Headband','Scarf','Crown'];
+export const styles=['Sweep','Curls','Ponytail','Crop','Spikes','Classic','Bun','Braids','Mohawk'];
+export const gear=['None','Glasses','Headband','Scarf','Crown','Visor','Bow tie','Earbuds'];
 export function styleAvatar(config,n,head,torso,hair,shirt){
  const style=config.style||styles[n],accessory=config.accessory;
  const accent=config.accent||'#ffc755';
@@ -34,6 +34,12 @@ export function styleAvatar(config,n,head,torso,hair,shirt){
  }else if(style==='Spikes'&&!cap){
    for(let j=-2;j<=2;j++)lock(j*.18,.64-j*j*.018,.16,.17,.34,.5,hair,-.42);
  }else if(style==='Crop')lock(0,.45,.348,.83,.15,.15,hair);
+ if(style==='Bun')lock(0,.64,-.49,.51,.49,.47,hair);
+ if(style==='Braids')for(const k of [-1,1])for(let j=0;j<5;j++)lock(k*(.46+j*.018),.21-j*.18,.04,.2,.25,.23,hair,k*(j%2?.25:-.25));
+ if(style==='Mohawk'&&!cap)for(let j=-2;j<3;j++)lock(0,.68,.16*j,.2,.44-.04*Math.abs(j),.19,accent);
+ if(accessory==='Visor')lock(0,.342,.462,.98,.058,.35,accent);
+ if(accessory==='Bow tie')for(const k of [-1,1])part(torso,k*.11,.395,.42,.22,.16,.094,accent,k*.28);
+ if(accessory==='Earbuds')for(const k of [-1,1])lock(.51*k,-.065,.075,.08,.2,.1,accent);
  if(accessory==='Glasses'){
    const frames=new T.MeshStandardMaterial({color:'#212439'});
    const ring=new T.TorusGeometry(.145,.017,5,20);

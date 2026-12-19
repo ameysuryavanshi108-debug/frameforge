@@ -26,7 +26,7 @@ const ease=v=>{v=clamp(v);return v*v*(3-2*v)};
 const mix=(a,b,t)=>a+(b-a)*t;
 const arc=(a,b,t)=>a+Math.atan2(Math.sin(b-a),Math.cos(b-a))*t;
 const moving=new Set(['approach','walk','run','dribble']);
-const anchors={...extraLocations,road:[0,7],house:[-30,40],park:[39,-32],shop:[4,-52],cafe:[-30,-56],sports:[35,65],interior:[-64,68],classroom:[-65,-60]};
+export const anchors={...extraLocations,road:[0,7],house:[-30,40],park:[39,-32],shop:[4,-52],cafe:[-30,-56],sports:[35,65],interior:[-64,68],classroom:[-65,-60]};
 const defaultTarget=id=>id==='lead'?'other':'lead';
 
 export function parse(text,duration=4){

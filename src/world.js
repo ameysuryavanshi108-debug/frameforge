@@ -1,0 +1,71 @@
+import * as T from 'three';
+export const objects=['Cottage','Tower','Pine','Gate','Chest','Beacon','Bench','Crystal'];
+function make(type,color){
+ const root=new T.Group();
+ const box=(x,y,z,w,h,d,c=color,parent=root)=>{
+   const m=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshStandardMaterial({color:c}));
+   m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;parent.add(m);return m;
+ };
+ const wood='#663d31',trim='#f6dfb4',ink='#20344e';
+ let animate=()=>{};
+ if(type==='Cottage'||type==='Tower'){
+   const floors=type==='Tower'?4:1;
+   box(0,floors*1.65,0,5,floors*3.3,4);
+   for(let i=0;i<floors;i++){
+     for(const k of [-1,1])box(k*1.55,1.9+i*3.3,2.06,.95,1,.12,'#9ce6ee');
+     box(0,(i+1)*3.3,0,5.3,.2,4.3,trim);
+   }
+   box(0,1.1,2.08,1,2.2,.18,wood);
+   if(floors===1)for(const k of [-1,1])box(k*1.39,3.99,0,3.18,.26,4.6,ink).rotation.z=-k*.45;
+ }else if(type==='Pine'){
+   box(0,1,0,.48,2,.48,wood);
+   for(let j=0;j<3;j++){
+     const m=new T.Mesh(new T.ConeGeometry(1.75-j*.31,2.6,9),new T.MeshStandardMaterial({color}));
+     m.position.y=2.35+j;root.add(m);
+   }
+ }else if(type==='Bench'){
+   box(0,.86,0,3,.23,1);box(0,1.4,-.42,3,.9,.16);
+   for(const k of [-1,1])box(k*1.16,.42,0,.22,.84,.83,ink);
+ }else if(type==='Chest'){
+   box(0,.42,0,1.6,.84,1);
+   const lid=new T.Group();root.add(lid);lid.position.set(0,.85,-.5);
+   box(0,.12,.5,1.67,.24,1.05,trim,lid);box(0,0,1.05,.24,.3,.06,'#ffbc36',lid);
+   box(0,.86,0,1.3,.04,.76,'#ffd563');
+   animate=u=>lid.rotation.x=-u*1.7;
+ }else if(type==='Gate'){
+   for(const k of [-1,1])box(k*2,2,0,.4,4,.5,ink);
+   box(0,4,0,4.6,.4,.65,trim);
+   const hinge=new T.Group();root.add(hinge);hinge.position.x=-1.8;
+   for(let i=0;i<9;i++)box(.2+i*.4,1.8,0,.34,3.6,.12,color,hinge);
+   animate=u=>hinge.rotation.y=u*1.48;
+ }else if(type==='Beacon'){
+   box(0,1.6,0,.18,3.2,.18,ink);
+   const lamp=box(0,3.4,0,.72,.8,.72);
+   lamp.material.emissive.set(color);
+   box(0,3.93,0,.98,.22,.98,ink);
+   animate=u=>lamp.material.emissiveIntensity=u*4;
+ }else{
+   const gem=box(0,1,0,.9,.9,.9);gem.rotation.z=.785;
+   animate=u=>{gem.rotation.y=u*5;gem.position.y=1+u;};
+ }
+ root.userData.animate=animate;
+ return root;
+}
+export function worldLayer(scene){
+ const group=new T.Group();scene.add(group);
+ const clear=m=>{group.remove(m);m.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});};
+ return (props=[],anchor,ground,t)=>{
+   while(group.children.length>props.length)clear(group.children.at(-1));
+   props.forEach((p,i)=>{
+     const id=p.type+p.color;
+     let m=group.children[i];
+     if(m?.name!==id){
+       while(group.children.length>i)clear(group.children.at(-1));
+       m=make(p.type,p.color);m.name=id;group.add(m);
+     }
+     m.position.set(anchor[0]+p.x,ground,anchor[1]+p.z);
+     m.rotation.y=p.angle*Math.PI/180;m.scale.setScalar(p.size);
+     m.userData.animate(p.trigger<0?0:T.MathUtils.smoothstep(t,p.trigger,p.trigger+.14));
+   });
+ };
+}
