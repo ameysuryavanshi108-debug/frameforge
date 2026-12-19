@@ -1,3 +1,4 @@
+import {phrases,spaceLine} from './delivery.js';
 // Single-use worker. Termination frees the model before video encoding.
 self.onmessage=async ({data:scenes})=>{
  const setStatus=(message,progress=0)=>self.postMessage({message,progress});
@@ -21,8 +22,13 @@ self.onmessage=async ({data:scenes})=>{
      const parts=[],timed=[];let total=0;
      for(const [i,scene] of scenes.entries()){
        setStatus('Generating neural narration '+(i+1)+' / '+scenes.length,i/scenes.length);
-       const {synthesis,...line}=scene;
-       const audio=await model.generate(scene.text.replace(/^(blue|red|green|yellow|purple)\s*:\s*/i,''),synthesis||{voice:'af_bella'});
+       const {synthesis,delivery,...line}=scene;
+       const start=total;
+       const voice=synthesis?.voice||'af_heart';
+       const change=scenes[i+1]&&scenes[i+1].synthesis?.voice!==voice;
+       const segments=phrases(scene.text,{...delivery,change},synthesis?.speed);
+       for(const segment of segments){
+       const audio=await model.generate(segment.text,{voice,speed:segment.speed});
        let samples=audio.audio;
        if(!samples?.length)throw new Error('Empty neural narration for scene '+(i+1));
        if(audio.sampling_rate&&audio.sampling_rate!==24000){const raw=samples,ratio=audio.sampling_rate/24000;samples=new Float32Array(Math.round(raw.length/ratio));for(let j=0;j<samples.length;j++){const p=j*ratio,k=Math.floor(p),f=p-k;samples[j]=(raw[k]||0)*(1-f)+(raw[Math.min(k+1,raw.length-1)]||0)*f;}}
@@ -42,8 +48,10 @@ self.onmessage=async ({data:scenes})=>{
          const edge=fade?Math.min(1,j/fade,(processed.length-1-j)/fade):1;
          processed[j]=processed[j]*gain*Math.max(0,edge);
        }
-       samples=processed;
-       parts.push(samples);total+=samples.length;timed.push({...line,duration:samples.length/rate});
+       samples=segment.pause?spaceLine(processed,segment.pause,total===0):processed;
+       parts.push(samples);total+=samples.length;
+       }
+       timed.push({...line,duration:(total-start)/24000});
      }
      const rate=24000,buffer=new ArrayBuffer(44+total*2),view=new DataView(buffer);
      const str=(offset,t)=>{for(let i=0;i<t.length;i++)view.setUint8(offset+i,t.charCodeAt(i));};
