@@ -21,7 +21,8 @@ self.onmessage=async ({data:scenes})=>{
      const parts=[],timed=[];let total=0;
      for(const [i,scene] of scenes.entries()){
        setStatus('Generating neural narration '+(i+1)+' / '+scenes.length,i/scenes.length);
-       const audio=await model.generate(scene.text,{voice:'af_bella'});
+       const {synthesis,...line}=scene;
+       const audio=await model.generate(scene.text.replace(/^(blue|red|green|yellow|purple)\s*:\s*/i,''),synthesis||{voice:'af_bella'});
        let samples=audio.audio;
        if(!samples?.length)throw new Error('Empty neural narration for scene '+(i+1));
        if(audio.sampling_rate&&audio.sampling_rate!==24000){const raw=samples,ratio=audio.sampling_rate/24000;samples=new Float32Array(Math.round(raw.length/ratio));for(let j=0;j<samples.length;j++){const p=j*ratio,k=Math.floor(p),f=p-k;samples[j]=(raw[k]||0)*(1-f)+(raw[Math.min(k+1,raw.length-1)]||0)*f;}}
@@ -42,14 +43,14 @@ self.onmessage=async ({data:scenes})=>{
          processed[j]=processed[j]*gain*Math.max(0,edge);
        }
        samples=processed;
-       parts.push(samples);total+=samples.length;timed.push({...scene,duration:samples.length/rate});
+       parts.push(samples);total+=samples.length;timed.push({...line,duration:samples.length/rate});
      }
      const rate=24000,buffer=new ArrayBuffer(44+total*2),view=new DataView(buffer);
      const str=(offset,t)=>{for(let i=0;i<t.length;i++)view.setUint8(offset+i,t.charCodeAt(i));};
      str(0,'RIFF');view.setUint32(4,36+total*2,true);str(8,'WAVE');str(12,'fmt ');view.setUint32(16,16,true);view.setUint16(20,1,true);view.setUint16(22,1,true);view.setUint32(24,rate,true);view.setUint32(28,rate*2,true);view.setUint16(32,2,true);view.setUint16(34,16,true);str(36,'data');view.setUint32(40,total*2,true);
-     let n=0;const envelope=[];for(const part of parts)for(const sample of part){view.setInt16(44+n*2,Math.max(-1,Math.min(1,sample))*32767,true);const k=Math.floor(n/480);envelope[k]=(envelope[k]||0)+sample*sample/480;n++;}
+     let n=0;const envelope=[],edges=[];let last=0;for(const part of parts)for(const sample of part){view.setInt16(44+n*2,Math.max(-1,Math.min(1,sample))*32767,true);const k=Math.floor(n/480);edges[k]=(edges[k]||0)+Math.abs(sample-last)/480;last=sample;envelope[k]=(envelope[k]||0)+sample*sample/480;n++;}
 
      const levels=Float32Array.from(envelope,Math.sqrt);
-     self.postMessage({buffer,levels,timed},[buffer,levels.buffer]);
+     const brightness=Float32Array.from(edges);self.postMessage({buffer,levels,brightness,timed},[buffer,levels.buffer,brightness.buffer]);
  }catch(error){self.postMessage({error:error?.message||String(error)});}
 };

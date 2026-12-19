@@ -47,3 +47,43 @@
 .timeline-lanes span{font-size:9px;color:#b9c2d8;text-transform:capitalize}
 .timeline-help{font-size:9px;color:#77819b;margin-top:8px;line-height:1.4}
 @media(max-width:680px){.scene-edit-grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:5px}.scene-edit-grid select{font-size:8px;padding:6px 3px}.scene-head-actions{gap:7px}.scene-row-actions{gap:0}}
+
+/* Scene inspector and time-aligned action tracks */
+.edit6,.studio6{display:grid;gap:10px;margin:12px 0;padding:12px;border:1px solid #363952;border-radius:14px;background:linear-gradient(145deg,#1e2036,#121422);color:#dce2fd;font-size:12px;min-width:0}
+.studio6{display:block}
+.studio6 summary{cursor:pointer;font-weight:650;color:#ced2ff}
+.studio6 fieldset{border:0;margin:12px 0;padding:0;display:grid;grid-template-columns:repeat(auto-fit,minmax(110px,1fr));gap:12px;min-width:0}
+.studio6 label,.edit6 label{display:grid;gap:6px;text-transform:capitalize}
+.studio6 :is(select,input),.edit6 input{min-width:0;max-width:100%;width:100%;accent-color:#a49aff}
+.studio6 input[type=color]{background:none;border:0;height:32px}
+.studio6 input[type=checkbox]{height:20px;width:20px}
+.studio6 select,.tools6 button{background:#282c49;color:#e5e7ff;border:1px solid #43496b;border-radius:8px;padding:7px;font:inherit}
+.tools6{display:flex;gap:5px;flex-wrap:wrap}
+.tools6 button{flex:1;min-height:34px}
+.tools6 button:disabled{opacity:.48}
+.lanes6>div{display:grid;grid-template-columns:50px 1fr;align-items:center;margin:3px 0}
+.lanes6 section{position:relative;background:#0c0f1d;height:29px;border-radius:6px}
+.lanes6 button{position:absolute;top:0;bottom:0;overflow:hidden;border-radius:6px;border:1px solid #151728;font:600 11px system-ui;color:#101324;text-overflow:ellipsis;white-space:nowrap}
+.lanes6 i{position:absolute;background:white;width:2px;top:-2px;bottom:-2px;pointer-events:none}
+.edit6 small,.studio6 small{color:#b5bcd7;font-size:11px;line-height:1.5}
+.page-head .eyebrow{color:#9faeff;letter-spacing:.15em}
+.app .page-head h1{font-weight:700;letter-spacing:-.045em}
+.app .panel-head{background:linear-gradient(105deg,#1c2034,#121522)}
+.app .scene-row.selected{border-color:#8a91fe;box-shadow:inset 3px 0 #a099ff;background:#20243d}
+.app .track{height:13px;gap:3px}
+.app .track button{border-radius:4px}
+.app .timeline-top{font-size:10px}
+.app .studio6 summary,.edit6 summary{padding:4px 0;cursor:pointer}
+.app .studio6 fieldset label{min-width:0}
+.app .edit6 input[type=range]{height:23px}
+.app :focus-visible{outline:2px solid #aaafff;outline-offset:2px}
+@media(max-width:600px){
+ .app .tools6 button,.app .studio6 select,.app .timeline-lanes select{min-height:39px}
+ .app .timeline{padding:12px}
+ .app .timeline-lanes>div{grid-template-columns:74px minmax(0,1fr)}
+ .app .timeline-lanes select{max-width:59%}
+}
+.app .timeline-lanes :is(select,textarea,input){color-scheme:dark;background:#171c2c;color:#e2e6ff;border:1px solid #394462;border-radius:7px;font:12px system-ui;padding:8px}
+.app .timeline-lanes textarea{min-height:62px;resize:vertical}
+.app .timeline-lanes b{font-size:9px;color:#9caaca}
+.app .town-viewport,.app .track,.app .edit6,.app .studio6{scroll-margin-top:76px}

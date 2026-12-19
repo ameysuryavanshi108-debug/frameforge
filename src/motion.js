@@ -1,9 +1,10 @@
 // Compile once per edit. Runtime sampling never searches the script or simulates earlier frames.
 export const ids=['lead','other','extra0','extra1','extra2'];
 export const names=['Blue','Red','Green','Yellow','Purple'];
-export const actions=['idle','walk','run','approach','wave','point','nod','shake','jump','clap','talk','look','turn','hold','eat','kick','pass','dribble','shoot','bounce','catch','appear-behind'];
+export const actions=['idle','carry','drop','sit','stand','walk','run','approach','wave','point','nod','shake','jump','clap','talk','look','turn','hold','eat','kick','pass','dribble','shoot','bounce','catch','appear-behind'];
 export const sports=new Set(['kick','pass','dribble','shoot','bounce','catch']);
 const words={
+ carry:'carryball',drop:'drop drops dropping dropped release released',sit:'sit sat sitting sits',stand:'standup',
  walk:'walk walks walked walking step steps stepped stepping went stroll strolled strolls strolling',
  run:'run runs running ran sprint sprints sprinted sprinting chase chases chased chasing fled escaped',
  approach:'approach approaches approached approaching', wave:'wave waves waved waving greet greets greeted',
@@ -28,7 +29,10 @@ const anchors={road:[0,7],house:[-30,40],park:[39,-32],shop:[4,-52],cafe:[-30,-5
 const defaultTarget=id=>id==='lead'?'other':'lead';
 
 export function parse(text,duration=4){
- const input=text.toLowerCase().replace(/[’]/g,"'").replace(/["“]([^"”]+)["”]/g,' dialogue ')
+ const input=text.toLowerCase()
+  .replace(/\b(stood|stand|stands|standing) up\b/g,'standup')
+  .replace(/\b(?:sit|sat|sits) down\b/g,'sit')
+  .replace(/\b(?:hold|holds|held|holding|carry|carries|carried|carrying|grab|grabs|grabbed|picked up) (?:a |the |his |her )?(?:basketball|football|ball)\b/g,'carryball').replace(/[’]/g,"'").replace(/["“]([^"”]+)["”]/g,' dialogue ')
   .replace(/\b(?:came|moved) closer\b/g,'approached').replace(/standing behind/g,'behindpose')
   .replace(/\b(?:pick|picks|picked) up\b/g,'grabbed').replace(/\b(?:looked back|turned back)\b/g,'turned around');
  const list=input.match(tokens)||[], beats=[];
@@ -55,6 +59,7 @@ export function parse(text,duration=4){
   }
   let action=w==='behindpose'?'appear-behind':w==='dialogue'?'talk':verbs.get(w);
   if(!action)continue;
+  if(action==='carry'&&current&&moving.has(current.action)&&!join&&!pending){current.ball=true;continue;}
   if(negative){subject=pending||subject;pending=null;continue;}
   if(w==='dialogue'&&current?.action==='talk')continue;
   if(action==='pass'&&['time','away','by'].includes(next))continue;
@@ -198,7 +203,8 @@ export function poseRig(rig,state,time,index,ground,receiving=0){
  const phase=distance/stride+index*.5;
  const wave=Math.cos((phase-(run?.185:.29))*Math.PI*2),breath=Math.sin(time*2.35+index*1.6);
  const jump=action==='jump'?Math.sin(Math.PI*clamp((u-.16)/.68)):0;
- const crouch=action==='jump'?Math.sin(Math.PI*u)**2*(1-jump)*.38:0;
+ const seated=action==='sit'?ease(u*2):action==='stand'?1-ease(u*2):0;
+ const crouch=seated*.44+(action==='jump'?Math.sin(Math.PI*u)**2*(1-jump)*.38:0);
  const scale=rig.group.scale.x;
  const bob=gait*((run?.13:.055)*wave*wave-.07);
  rig.group.position.set(x,ground+scale*(bob+jump*.94-crouch),z);
@@ -236,6 +242,7 @@ export function poseRig(rig,state,time,index,ground,receiving=0){
    }
    if(action==='shoot'){shoulder-=w*(1.1+1.64*ease((u-.15)/.26));elbow-=w*(1-ease((u-.17)/.25));spread-=side*w*.37;}
    if((action==='bounce'||action==='dribble'&&e.basket)&&side===1)shoulder-=w*(.76+.31*Math.cos(6*Math.PI*u));
+   if(action==='carry'||action==='drop'||e?.ball){shoulder=-.86;elbow=-.94;spread=-side*.32;}
    if((action==='eat'||action==='hold')&&side===1){
      const bite=action==='eat'?Math.sin(2*Math.PI*u)**2:0;
      shoulder-=w*(.7+.59*bite);elbow-=w*(1.1+.86*bite);spread-=w*(.28+.52*bite);

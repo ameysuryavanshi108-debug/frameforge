@@ -1,7 +1,8 @@
+import {schedule} from './studio.js';
 import {Output,BufferTarget,CanvasSource,AudioSample,AudioSampleSource,Mp4OutputFormat,WebMOutputFormat,canEncodeAudio,canEncodeVideo} from 'mediabunny';
 
 // The animation, captions and audio all use seconds from the same timeline.
-export async function encode({timeline,sound,source,render,progress,signal,format,captions,short,fps,container,ctx:reserved}){
+export async function encode({timeline,sound,notes=[],source,render,progress,signal,format,captions,short,fps,container,ctx:reserved}){
   signal.throwIfAborted();
   const outputCanvas=document.createElement('canvas');
   const long=Math.round(short*16/9/2)*2;
@@ -54,6 +55,20 @@ export async function encode({timeline,sound,source,render,progress,signal,forma
       const bytes=await (await fetch(sound,{signal})).arrayBuffer();
       audio=await new OfflineAudioContext(2,1,48000).decodeAudioData(bytes);
       signal.throwIfAborted();
+    }
+    if(notes.length){
+      const mixer=new OfflineAudioContext(audio?.numberOfChannels||1,Math.ceil(duration*48000),48000);
+      if(audio){
+        const speech=mixer.createBufferSource();speech.buffer=audio;
+        speech.connect(mixer.destination);speech.start();
+      }
+      schedule(mixer,notes);
+      audio=await mixer.startRendering();
+      signal.throwIfAborted();
+      for(let i=0;i<audio.numberOfChannels;i++){
+        const samples=audio.getChannelData(i);
+        for(let j=0;j<samples.length;j++)samples[j]=Math.max(-.99,Math.min(.99,samples[j]));
+      }
     }
     const channels=audio?.numberOfChannels;
     const choices=[['mp4','avc','aac'],['webm','vp8','opus'],['webm','vp9','opus']];
