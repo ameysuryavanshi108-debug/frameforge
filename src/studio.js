@@ -11,14 +11,14 @@ export function speakerIndex(scene){
    named?['blue','red','green','yellow','purple'].indexOf(named):-1;
 }
 
-export function voiceLine(scene,tracks,expression,studio){
- const explicit=speakerIndex(scene);
+export function voiceLine(scene,tracks,expression,studio,plan){
+ const explicit=plan?.speaker??speakerIndex(scene);
  const role=explicit>=0?explicit:tracks.findIndex(track=>track.some(c=>c.action==='talk'));
  const style=studio.delivery||'Natural';
  const voice=scene.neural||studio.cast[role]?.voice||studio.narrator||(style==='Classic'?voices[0]:voices[1]);
  const tone=scene.tone||expression;
  const speed=({happy:1.08,angry:1.14,sad:.84,scared:1.12,surprised:1.07,calm:.9})[tone]||1;
- return {...scene,synthesis:{voice,speed},delivery:{style,tone,tempo:studio.tempo||1}};
+ return {...scene,synthesis:{voice,speed,...(plan?.spoken!=null?{spoken:plan.spoken}:{})},delivery:{style,tone,tempo:studio.tempo||1}};
 }
 
 // Compile prop state once. Each shot can be sampled independently, including after seeking.

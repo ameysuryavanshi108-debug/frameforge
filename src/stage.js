@@ -60,7 +60,8 @@ export function splitBeats(beats,fraction){
  return [left,right];
 }
 
-export function shotOptions(scene,global){
+export function shotOptions(scene,global,plan){
+ if(plan?.transition&&!global?.transition)return {...global,transition:plan.transition,outgoing:plan.outgoing,...scene.look};
  return scene.look?{...global,...scene.look}:global||{};
 }
 

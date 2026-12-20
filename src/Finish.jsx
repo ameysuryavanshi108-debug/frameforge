@@ -3,7 +3,7 @@ import {srt} from './finish.js';
 
 export function Finish({options={},change,locked,shorts,cues}){
  const select=(label,key,values)=><label>{label}
-   <select aria-label={label} value={options[key]||values[0]} onChange={e=>change({...options,[key]:e.target.value})}>
+   <select aria-label={label} value={options[key]||values[0]} onChange={e=>change({...options,[key]:e.target.value==='Automatic'?undefined:e.target.value})}>
     {values.map(value=><option key={value}>{value}</option>)}
    </select></label>;
  const check=(label,key)=><label>{label}<input type="checkbox" checked={!!options[key]}
@@ -18,7 +18,7 @@ export function Finish({options={},change,locked,shorts,cues}){
   <fieldset disabled={locked}>
    {select('Atmosphere','weather',['Clear','Rain','Snow'])}
    {select('Colour grade','grade',['Original','Dusk','Amber'])}
-   {select('Transition','transition',['Cut','Fade','Iris','White'])}
+   {select('Transition','transition',['Automatic','Cut','Fade','Iris','White'])}
    {select('Camera motion','motion',['Original','Rise','Arc','Push in'])}
    {shorts?select('Shorts layout','layout',['Stack','Headline','Punch','Ribbon']):
      select('Subtitle style','subtitles',['Classic','Ribbon','Punch'])}

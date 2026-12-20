@@ -127,9 +127,10 @@ export function composite(ctx,scene,local,time,index,count,shorts,captions,f={},
    }
  }
  const a=dip(local,scene.duration,index,count);
- if(a&&['Fade','Iris','White'].includes(f.transition)){
-   ctx.fillStyle=f.transition==='White'?'#fff':'#080b18';
-   if(f.transition==='Iris'){
+ const transition=local>scene.duration/2?f.outgoing??f.transition:f.transition;
+ if(a&&['Fade','Iris','White'].includes(transition)){
+   ctx.fillStyle=transition==='White'?'#fff':'#080b18';
+   if(transition==='Iris'){
      ctx.beginPath();ctx.rect(0,0,w,h);
      ctx.arc(w/2,h/2,Math.hypot(w,h)*.51*(1-a),0,Math.PI*2);
      ctx.fill('evenodd');

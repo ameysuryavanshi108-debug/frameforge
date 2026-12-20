@@ -26,7 +26,7 @@ self.onmessage=async ({data:scenes})=>{
        const start=total;
        const voice=synthesis?.voice||'af_heart';
        const change=scenes[i+1]&&scenes[i+1].synthesis?.voice!==voice;
-       const segments=phrases(scene.text,{...delivery,change},synthesis?.speed);
+       const segments=phrases(synthesis?.spoken??scene.text,{...delivery,change},synthesis?.speed);
        for(const segment of segments){
        const audio=await model.generate(segment.text,{voice,speed:segment.speed});
        let samples=audio.audio;

@@ -1,5 +1,7 @@
+import {analyzeScenes} from './story.js';
+import {StoryReview} from './StoryReview.jsx';
 import {Stage,Presets} from './Stage.jsx';
-import {dialogue,performanceEvents,beatsFrom,splitBeats,shotOptions} from './stage.js';
+import {dialogue,beatsFrom,splitBeats,shotOptions} from './stage.js';
 import {Finish} from './Finish.jsx';
 import {composite} from './finish.js';
 import {Send,exportInfo} from './Send.jsx';
@@ -19,11 +21,11 @@ import {worldLayer} from './world.js';
 import {anchors} from './motion.js';
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 import {styles,gear,styleAvatar} from './looks.js';
-import {locations,inferLocation,extraLocations} from './locations.js';
+import {locations} from './locations.js';
 import {setSwitcher} from './sets.js';
-import {defaults,presets,direct,retime,voiceLine,speakerIndex,score,schedule,heightAfterDrop} from './studio.js';
+import {defaults,presets,voiceLine,score,schedule,heightAfterDrop} from './studio.js';
 import {createCinema} from './cinema.js';
-import {parse,resolveActions,compile,sampleCast,poseRig,ballPath,actions,ids,names,sports} from './motion.js';
+import {sampleCast,poseRig,ballPath,actions,ids,names,sports} from './motion.js';
 const choices=actions.map(a=>[a,a.replace('-',' ')]);
 const castOptions=ids.map((id,i)=>[id,names[i]]);
 
@@ -39,7 +41,7 @@ const palette = ['#6d7cff','#f2a65a','#52c7b8','#e477a7','#8f79e8'];
 function splitScript(s) {
   const chunks=[];
   for(const line of s.replace(/\r/g,'').split('\n')){
-    if(dialogue(line).direction){chunks.push(line.trim());continue;}
+    if(dialogue(line).direction||/^\s*[A-Za-z][\w'-]{0,23}\s*:\s*\S/.test(line)){chunks.push(line.trim());continue;}
     let quoted=false,from=0;
     for(let i=0;i<line.length;i++){
       if(/["“”]/.test(line[i]))quoted=!quoted;
@@ -53,89 +55,6 @@ function splitScript(s) {
     if(last)chunks.push(last);
   }
   return chunks.map((text,i)=>({id:crypto.randomUUID(),...dialogue(text), duration:Math.max(3,Math.min(7,Math.ceil(text.split(/\s+/).length/3.1))), color:palette[i%palette.length], title:`Scene ${i+1}`, action:'auto', expression:'auto', speaker:'narrator'}));
-}
-function classifyExpression(text){const t=text.toLowerCase();if(['terrified','scared','afraid','fear','panic','horror','scream','do not let him','ran away','chased','behind me'].some(x=>t.includes(x)))return 'scared';if(['surprise','surprised','shock','shocked','astonished','stunned','wide-eyed','suddenly','gasp','blank face','completely blank','could not believe','couldn\'t believe','no username','appeared'].some(x=>t.includes(x)))return 'surprised';if(['angry','furious','mad','annoyed','rage'].some(x=>t.includes(x)))return 'angry';if(['happy','happily','smiled','laugh','excited','joy'].some(x=>t.includes(x)))return 'happy';if(['sad','cry','upset','disappointed'].some(x=>t.includes(x)))return 'sad';return 'neutral';}
-function planStory(scenes,analyses){
- let location='road',lighting=null,extras=0,ballType='football';
- return scenes.map((scene,i)=>{
- const t=(scene.direction||scene.text).toLowerCase().replace(/^(blue|red|green|yellow|purple)\s*:.*$/,'').replace(/["“][^"”]*["”]/g,'');
- const previous=location;
-
- if(/\bbasketball\b/.test(t))ballType='basketball';else if(/\b(?:football|soccer)\b/.test(t))ballType='football';
- if(/\b(?:five friends|four friends|three friends|group of friends|crowd|classmates|teammates)\b/.test(t))extras=3;
- else if(/\b(?:another friend|third character|third friend)\b/.test(t))extras=Math.max(extras,1);
- const food=/\b(?:food|pizza|burger|sandwich|lunch|dinner|breakfast|restaurant|cafe|eat|ate|eating)\b/.test(t);
- const sport=/\b(?:football|soccer|basketball|sports|kick|kicked|ball|match)\b/.test(t);
- const detected=inferLocation(t);
- if(detected)location=detected;
- else if(/\b(?:bedroom|living room|kitchen|inside the house|inside my house)\b/.test(t))location='interior';
- else if(/\b(?:classroom|school)\b/.test(t))location='classroom';
- else if(/\b(?:outside|street|road)\b/.test(t)&&!/house/.test(t)&&!/drop/.test(t))location='road';
- else if(sport&&!Object.hasOwn(extraLocations,location)&&!/\b(?:carry|carrying|carried|hold|held|drop|drops|dropped|picked)\b/.test(t))location='sports';
- else if(food)location='cafe';
- else if(/\b(?:park|playground|fountain)\b/.test(t))location='park';
- else if(/\b(?:shop|store|market)\b/.test(t))location='shop';
- else if(/\b(?:house|home|front door)\b/.test(t))location='house';
- else if(/\b(?:road|street|intersection)\b/.test(t))location='road';
- if(/\b(?:night|midnight|[1-5]\s*a\.?m\.?)\b/.test(t))lighting='night';
- else if(/\b(?:sunset|evening|dusk)\b/.test(t))lighting='sunset';
- else if(/\b(?:morning|daylight|noon|sunrise)\b/.test(t))lighting='day';
- const events=analyses[i].events;
- const shot=/\b(?:blank face|completely blank|surprise|shocked|terrified)\b/.test(t)?'reaction':events.some(e=>e.action==='talk')?'dialogue':events.some(e=>e.action==='run')?'movement':i===0||location!==previous?'establish':'pair';
- const here=scene.locationOverride||location;
- if(/\b(?:ran|runs|walked|walks) outside\b/.test(t))location='road';
- return {location:here,lighting,shot,extras,food,sport,ballType};
- });
-}
-// Cache unchanged scene objects; parse each edited scene only once.
-const sceneAnalysisCache=new WeakMap();
-function analyzeScenes(scenes){
- const analyses=scenes.map(item=>{
-  let result=sceneAnalysisCache.get(item);
-  if(!result){
-   const text=(item.direction||item.text).toLowerCase();
-   const source=item.direction||item.text.replace(/^(blue|red|green|yellow|purple)\s*:\s*(.*)$/i,'$1 said "dialogue"');
-   result={events:parse(source,item.duration),expression:classifyExpression(item.direction||item.text),
-    blank:['completely blank','blank face','no face','faceless','without a face'].some(phrase=>text.includes(phrase))};
-   sceneAnalysisCache.set(item,result);
-  }
-  return result;
- });
- let blankFaceEstablished=false;
- const plan=planStory(scenes,analyses);
- let subject='lead';
- const actions=scenes.map((item,i)=>{
-   const continuation=!item.direction&&/^(?:then |next )?(?:he|she)\b/i.test(item.text)&&i>0;
-   const events=continuation?parse(item.text.replace(/^(?:then |next )?(he|she)\b/i,names[ids.indexOf(subject)]),item.duration):analyses[i].events;
-   const resolved=performanceEvents(item.beats,item.duration)||resolveActions(item,events);
-   subject=resolved.at(-1).actor;
-   const faces={};
-   for(const chunk of (item.direction||item.text).split(/\b(?:while|then|and|but)\b|[,;]/i)){
-     const id=names.findIndex(name=>new RegExp('\\b'+name+'\\b','i').test(chunk));
-     const kind=classifyExpression(chunk);
-     if(id>=0&&kind!=='neutral')faces[id]=kind;
-   }
-   plan[i].faces=faces;plan[i].marks=item.marks;plan[i].speaker=speakerIndex(item);
-   return retime(resolved,item.cuts,Number(item.duration));
- });
- let ballType='football';
- plan.forEach((p,i)=>{
-   if(/basketball/i.test(scenes[i].direction||scenes[i].text)||actions[i].some(e=>['shoot','bounce'].includes(e.action)))ballType='basketball';
-   else if(/football|soccer/i.test(scenes[i].direction||scenes[i].text)||actions[i].some(e=>e.action==='kick'))ballType='football';
-   p.ballType=ballType;
-   p.named=!!scenes[i].beats||!!scenes[i].actorOverride||/\b(blue|red|green|yellow|purple)\b/i.test(scenes[i].direction||scenes[i].text);
-
-   if(!Object.hasOwn(extraLocations,p.location)&&!scenes[i].locationOverride&&actions[i].some(e=>sports.has(e.action)))p.location='sports';
- });
- let offset=0;
- const sequences=compile(plan,actions);
- sequences.forEach((sequence,i)=>{sequence.offset=offset;offset+=Number(scenes[i].duration);});
- direct(plan,sequences,scenes);
- return {
-  plan,events:actions,actions:sequences,
-  expressions:scenes.map((item,i)=>item.expression&&item.expression!=='auto'?item.expression:analyses[i].expression),
-  blankFaces:analyses.map(item=>{blankFaceEstablished=blankFaceEstablished||item.blank;return blankFaceEstablished;})
- };
 }
 function App({initial,replace}){
  const [directing,setDirecting]=useState(false);
@@ -169,7 +88,7 @@ function App({initial,replace}){
  visual.current=useMemo(()=>({finish:studio.finish,captions,voice}),[studio.finish,captions,voice]);
  const current=scenes[active]||scenes[0];
  const timelineScenesRef=useRef(scenes);timelineScenesRef.current=scenes;
- const analysis=useMemo(()=>analyzeScenes(scenes),[scenes]);
+ const analysis=useMemo(()=>analyzeScenes(scenes,studio.story),[scenes,studio.story]);
  const storyPlanRef=useRef(analysis.plan);storyPlanRef.current=analysis.plan;
  const sceneActionsRef=useRef(analysis.actions);sceneActionsRef.current=analysis.actions;
  const sceneExpressionsRef=useRef(analysis.expressions);sceneExpressionsRef.current=analysis.expressions;
@@ -261,7 +180,7 @@ function App({initial,replace}){
          watch();setStatus(data.message);
          if(parent)setExportProgress(2+Math.floor(data.progress*23));
        };
-       worker.postMessage(scenes.map((scene,i)=>voiceLine(scene,analysis.actions[i].tracks,analysis.expressions[i],studio)));
+       worker.postMessage(scenes.map((scene,i)=>voiceLine(scene,analysis.actions[i].tracks,analysis.expressions[i],studio,analysis.plan[i])));
      });
      job.signal.throwIfAborted();
      const {buffer,levels,timed}=result;
@@ -668,7 +587,7 @@ function App({initial,replace}){
      const style=activeScene?.cameraOverride||cameraStyle;
      const ground=({sports:.22,road:.221,cafe:.221,shop:.21,park:.17,interior:.21,classroom:.21})[plan.location]??.01;
      const anchor=anchors[plan.location]||anchors.road;
-     showWorld(activeScene.props,anchor,ground,fraction);
+     showWorld(plan.props??activeScene.props,anchor,ground,fraction);
      let action='idle',cut=idx!==previousIndex||!isPlaying||sample?.time===0;
      if(!shorts){
      const states=sampleCast(sequence,local);
@@ -685,7 +604,7 @@ function App({initial,replace}){
      const propEvent=playing.find(s=>sports.has(s.e.action))?.e;
      const focus=propEvent||playing.find(s=>s.e.action==='talk')?.e||playing[0]?.e||states.find(s=>s.e)?.e;
      const actor=focus?.n??0;action=focus?.action||'idle';
-     const interactive=activeScene.props?.filter(p=>p.trigger>=0&&['Gate','Chest','Beacon','Crystal'].includes(p.type))||[];
+     const interactive=(plan.props??activeScene.props)?.filter(p=>p.trigger>=0&&['Gate','Chest','Beacon','Crystal'].includes(p.type))||[];
      const prop=interactive.find(p=>fraction>=p.trigger-.17&&fraction<=p.trigger+.32);
      const path=propEvent?ballPath(states,propEvent,ground,basket):null;
      const expression=sceneExpressionsRef.current[idx]||'neutral';
@@ -889,7 +808,7 @@ function App({initial,replace}){
        desiredPos.set(anchor[0]+drift*4,ground+3.3+fraction*.55,anchor[1]+(style==='wide'?10:style==='close'?4:7)-fraction*2);
      }
      const {captions:showCaptions,voice:voiced}=visual.current;
-     const finish=shotOptions(activeScene,visual.current.finish);
+     const finish=shotOptions(activeScene,visual.current.finish,plan);
      const travel=THREE.MathUtils.smootherstep(fraction,0,1);
      if(finish?.motion==='Rise')desiredPos.y+=travel*2.4;
      if(finish?.motion==='Push in')desiredPos.lerp(desiredTarget,travel*.14);
@@ -926,9 +845,9 @@ function App({initial,replace}){
  if(voice&&!audioUrl&&!studio.quickPreview&&!generated)return;
  const snapshot=generated?.scenes||scenes;
  const url=generated?.url||audioUrl;
- const notes=score(studio,generated?analyzeScenes(snapshot).actions:analysis.actions,snapshot,voice?voiceEnvelopeRef.current:null);
+ const notes=score(studio,generated?analyzeScenes(snapshot,studio.story).actions:analysis.actions,snapshot,voice?voiceEnvelopeRef.current:null);
  if(notes.length&&window.AudioContext){musicRef.current=new AudioContext();musicRef.current.resume().catch(()=>{});}
- const epoch=previewEpochRef.current;const ends=[];let duration=0;for(const item of snapshot){duration+=Number(item.duration);ends.push(duration);}const audio=voice&&url?new Audio(url):null;voiceAudioRef.current=audio;let previous=-1;let start=performance.now();playingRef.current=true;setPlaying(true);setStatus('Preview playing');try{if(audio)await audio.play();}catch(e){if(epoch===previewEpochRef.current){stop();setStatus('Tap Play again to start audio. '+e.message);}return;}if(epoch!==previewEpochRef.current||!playingRef.current){audio?.pause();return;}start=performance.now();if(musicRef.current)schedule(musicRef.current,notes,musicRef.current.currentTime);const tick=()=>{if(epoch!==previewEpochRef.current||!playingRef.current)return;const t=audio&&!audio.ended?audio.currentTime:(performance.now()-start)/1000;if(t>=duration){stop();setStatus('Preview complete');return;}const index=ends.findIndex(end=>t<end);if(index<0){stop();return;}masterTimeRef.current=t-(ends[index-1]||0);if(index!==previous){previous=index;activeRef.current=index;setActive(index);if(voice&&!audio)speak(snapshot[index].text);}timerRef.current=setTimeout(tick,16);};tick();};
+ const epoch=previewEpochRef.current;const ends=[];let duration=0;for(const item of snapshot){duration+=Number(item.duration);ends.push(duration);}const audio=voice&&url?new Audio(url):null;voiceAudioRef.current=audio;let previous=-1;let start=performance.now();playingRef.current=true;setPlaying(true);setStatus('Preview playing');try{if(audio)await audio.play();}catch(e){if(epoch===previewEpochRef.current){stop();setStatus('Tap Play again to start audio. '+e.message);}return;}if(epoch!==previewEpochRef.current||!playingRef.current){audio?.pause();return;}start=performance.now();if(musicRef.current)schedule(musicRef.current,notes,musicRef.current.currentTime);const tick=()=>{if(epoch!==previewEpochRef.current||!playingRef.current)return;const t=audio&&!audio.ended?audio.currentTime:(performance.now()-start)/1000;if(t>=duration){stop();setStatus('Preview complete');return;}const index=ends.findIndex(end=>t<end);if(index<0){stop();return;}masterTimeRef.current=t-(ends[index-1]||0);if(index!==previous){previous=index;activeRef.current=index;setActive(index);if(voice&&!audio)speak(analysis.plan[index]?.spoken??snapshot[index].text);}timerRef.current=setTimeout(tick,16);};tick();};
  const [exportResolution,setExportResolution]=useState(mobile?480:1080),[exportFps,setExportFps]=useState(()=>mobile?30:typeof VideoEncoder==='function'&&typeof AudioEncoder==='function'?60:30),[exportFormat,setExportFormat]=useState('auto'),[exporting,setExporting]=useState(false),[exportProgress,setExportProgress]=useState(0);
  const exportVideo=async()=>{
    if(jobRef.current||!scenes.length||!renderRef.current)return;
@@ -958,7 +877,7 @@ function App({initial,replace}){
      job.signal.throwIfAborted();
      const timeline=generated?.scenes||scenes;
      const sound=voice?(generated?.url||audioUrl):null;
-     const data=analyzeScenes(timeline);
+     const data=analyzeScenes(timeline,studio.story);
      timelineScenesRef.current=timeline;storyPlanRef.current=data.plan;
      sceneActionsRef.current=data.actions;sceneExpressionsRef.current=data.expressions;sceneBlankFaceRef.current=data.blankFaces;
      watch('Preparing encoder');setStatus('Preparing video encoder…');setExportProgress(26);
@@ -976,7 +895,7 @@ function App({initial,replace}){
        watch(message);
        if(percent!==lastPercent){lastPercent=percent;setExportProgress(percent);setStatus(message);}
      };
-     const file=await Promise.race([encode({shorts,finish:studio.finish,levels:sound?voiceEnvelopeRef.current:null,timeline,sound,notes:score(studio,data.actions,timeline,sound?voiceEnvelopeRef.current:null),source,render,progress,signal:job.signal,
+     const file=await Promise.race([encode({shorts,plans:data.plan,finish:studio.finish,levels:sound?voiceEnvelopeRef.current:null,timeline,sound,notes:score(studio,data.actions,timeline,sound?voiceEnvelopeRef.current:null),source,render,progress,signal:job.signal,
        format,captions,short:exportResolution,fps:exportFps,container:exportFormat,ctx}),aborted]);
      job.signal.throwIfAborted();
      if(!file.blob.size)throw new Error('The encoder returned an empty video.');
@@ -1012,8 +931,14 @@ function App({initial,replace}){
      let rows=suggest(scenes,analysis),label='Script rules';
      if(useAI){
        try{
-         const suggestions=await aiPlan(scenes,job.signal);
-         rows=rows.map((row,i)=>({...row,...suggestions[i]}));
+         const suggestions=await aiPlan(scenes,job.signal,analysis);
+         rows=rows.map((row,i)=>{
+           const proposal={...row,...suggestions[i]};
+           if(scenes[i].beats||scenes[i].direction||analysis.events[i].length>1||analysis.plan[i].speaker>=0){
+             for(const k of ['action','actorOverride','targetOverride'])delete proposal[k];
+           }
+           return proposal;
+         });
          label='On-device AI';
        }catch{label='Browser AI unavailable. Used script rules';}
      }
@@ -1064,7 +989,7 @@ function App({initial,replace}){
      activeRef.current=active;masterTimeRef.current=scrub;playingRef.current=true;
      renderRef.current({time,dt:1,width,height,voiced:voice&&!!audioUrl,still:true});
      ctx.drawImage(canvasRef.current,0,0);
-     composite(ctx,current,scrub,time,active,scenes.length,shorts,captions,shotOptions(current,studio.finish),voice?voiceEnvelopeRef.current:null);
+     composite(ctx,current,scrub,time,active,scenes.length,shorts,captions,shotOptions(current,studio.finish,analysis.plan[active]),voice?voiceEnvelopeRef.current:null);
      canvas.toBlob(blob=>{
        if(!blob)return setStatus('Unable to save this frame. Try a lower resolution.');
        const link=document.createElement('a');link.href=URL.createObjectURL(blob);
@@ -1076,10 +1001,10 @@ function App({initial,replace}){
  };
  const voices=typeof speechSynthesis!=='undefined'?speechSynthesis.getVoices():[];
  return <div className="app">
-  <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">V9.0</span></div><div className="top-actions"><span className="saved"><span className="dot"/> {storageError?'Storage full':'Local autosave'}</span><button className="icon-btn" title="Settings" onClick={()=>{const panel=document.querySelector('.studio6');panel.open=true;panel.scrollIntoView({block:'center'});}}><Settings2 size={18}/></button><span className="avatar">F</span></div></header>
+  <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">V10.0</span></div><div className="top-actions"><span className="saved"><span className="dot"/> {storageError?'Storage full':'Local autosave'}</span><button className="icon-btn" title="Settings" onClick={()=>{const panel=document.querySelector('.studio6');panel.open=true;panel.scrollIntoView({block:'center'});}}><Settings2 size={18}/></button><span className="avatar">F</span></div></header>
   <main className="shell">
    <aside className="sidebar"><div className="side-label">WORKSPACE</div><button className="side-item active"><Film size={17}/> Video studio</button><button className="side-item" onClick={blank}><RotateCcw size={17}/> New project</button><div className="side-bottom"><div className="free-card"><Sparkles size={17}/><b>Free studio</b><p>Create story videos with tools already in your browser.</p><span>NO API KEY REQUIRED</span></div><div className="profile"><div className="avatar">F</div><div><b>My workspace</b><small>Local project</small></div><ChevronDown size={16}/></div></div></aside>
-   <section className="content"><div className="page-head"><div><div className="eyebrow">FRAMEFORGE / DIRECTOR WORKSPACE</div><h1>Story studio</h1><p>Direct five characters, time each beat and mix the soundtrack.</p></div><div className="head-actions"><button className="btn secondary" onClick={blank}><Plus size={16}/> New</button><button className="btn primary" onClick={rebuild}><WandSparkles size={16}/> Generate scenes</button></div></div>
+   <section className="content"><div className="page-head"><div><div className="eyebrow">FRAMEFORGE / DIRECTOR WORKSPACE</div><h1>Story studio</h1><p>Write dialogue, review continuity and direct the cast.</p></div><div className="head-actions"><button className="btn secondary" onClick={blank}><Plus size={16}/> New</button><button className="btn primary" onClick={rebuild}><WandSparkles size={16}/> Generate scenes</button></div></div>
     <Projects snapshot={snapshot} locked={locked} change={openStory} newStory={blank}/>
     <div className="director7">
      <button disabled={locked||!scenes.length} onClick={()=>directStory(false)}>Direct scenes</button>
@@ -1087,6 +1012,7 @@ function App({initial,replace}){
      {directing&&<button onClick={()=>directorJob.current?.abort()}>Cancel plan</button>}
      <span role="status">{directorNote||'Generate scenes first. Direction fills automatic settings. AI falls back to script rules.'}</span>
     </div>
+    <StoryReview settings={studio.story} analysis={analysis} change={story=>adjustVoice({story})} active={active} select={selectScene} locked={locked}/>
     <div className="workspace"><div className="left-col">
       <div className="panel script-panel"><div className="panel-head"><div className="panel-title"><span className="step">1</span><div><b>Your script</b><small>Use [Blue waves] Hello! for silent directions</small></div></div><span className="count">{script.trim().split(/\s+/).filter(Boolean).length} words</span></div><textarea value={script} onChange={e=>setScript(e.target.value)} placeholder="Paste your Roblox story here…"/><div className="panel-foot"><span><Upload size={14}/> Text input</span><button className="text-btn" onClick={()=>resetProject(starter,splitScript(starter),'Sample story loaded')}>Use sample story</button></div></div>
       <div className="panel scenes-panel"><div className="panel-head"><div className="panel-title"><span className="step">2</span><div><b>Scenes</b><small>{scenes.length} scenes · approx. {Math.ceil(total/60)} min</small></div></div><div className="scene-head-actions"><button className="text-btn" onClick={()=>{const id=crypto.randomUUID();changeScenes(old=>[...old,{id,title:`Scene ${old.length+1}`,text:"New scene — edit this line.",duration:4,color:palette[old.length%palette.length],action:"auto",expression:"auto",speaker:"narrator"}],{timingChanged:true,nextActive:scenes.length});}}><Plus size={13}/> Add scene</button><button className="text-btn" onClick={rebuild}><RotateCcw size={13}/> Regenerate</button></div></div>

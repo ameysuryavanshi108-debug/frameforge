@@ -65,7 +65,7 @@ export function worldLayer(scene){
      }
      m.position.set(anchor[0]+p.x,ground,anchor[1]+p.z);
      m.rotation.y=p.angle*Math.PI/180;m.scale.setScalar(p.size);
-     m.userData.animate(p.trigger<0?0:T.MathUtils.smoothstep(t,p.trigger,p.trigger+.14));
+     m.userData.animate(p.trigger===-2?1:p.trigger<0?0:T.MathUtils.smoothstep(t,p.trigger,p.trigger+.14));
    });
  };
 }

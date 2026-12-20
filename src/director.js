@@ -39,15 +39,20 @@ export function suggest(scenes,analysis){
    return row;
  });
 }
-export async function aiPlan(scenes,signal){
+export async function aiPlan(scenes,signal,analysis){
  const model=globalThis.LanguageModel;
  if(!model||await model.availability()!=='available')throw Error('No installed browser model');
  const session=await model.create({signal});
  const rows=[];
  try{
    for(let i=0;i<scenes.length;i+=6){
-     const input=scenes.slice(i,i+6).map(s=>s.text.slice(0,500));
-     const reply=await session.prompt('Return only a JSON array with one partial shot plan per line in order. Resolve pronouns and choose camera, expression and location. Omit uncertain fields and actions when multiple actions occur. Blue, Red, Green, Yellow, Purple map to lead, other, extra0, extra1, extra2. Allowed fields and values '+JSON.stringify(valid)+' Story data '+JSON.stringify(input),{signal});
+     const input=scenes.slice(i,i+6).map((s,n)=>({
+       text:s.text.slice(0,500),direction:s.direction?.slice(0,240),
+       location:analysis?.plan[i+n]?.location,emotion:analysis?.expressions[i+n],
+       cues:analysis?.events[i+n]?.slice(0,10).map(({actor,action,target})=>[actor,action,target])
+     }));
+     const context={cast:analysis?.cast,prior:i?scenes[i-1].text.slice(-200):'',shots:input};
+     const reply=await session.prompt('Return only a JSON array with one partial shot plan per line in order. Resolve pronouns and choose camera, expression and location. Omit uncertain fields and actions when multiple actions occur. Blue, Red, Green, Yellow, Purple map to lead, other, extra0, extra1, extra2. Allowed fields and values '+JSON.stringify(valid)+' Story data '+JSON.stringify(context),{signal});
      const batch=JSON.parse(reply.slice(reply.indexOf('['),reply.lastIndexOf(']')+1));
      if(!Array.isArray(batch)||batch.length!==input.length)throw Error('Incomplete plan');
      rows.push(...batch);
