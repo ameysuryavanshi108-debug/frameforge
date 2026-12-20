@@ -1,3 +1,4 @@
+import {bed,playBed} from './ambience.js';
 import {ids,sports} from './motion.js';
 
 export const voices=['af_bella','af_heart'];
@@ -81,6 +82,8 @@ export function score(studio,sequences,scenes,levels){
  const duration=scenes.reduce((sum,s)=>sum+Number(s.duration),0);
  let offset=0;
  for(const s of scenes){
+   const ambience=bed(s,offset,studio.volume);
+   if(ambience)notes.push(ambience);
    for(const key of s.keys?.Sound||[]){
      const [hz,end,length,type]=({Chime:[880,1320,.48,'sine'],Impact:[210,42,.24,'triangle'],Sweep:[180,940,.68,'sine'],Pulse:[340,270,.31,'triangle']})[key.v];
      if(s.fxVolume!==0)notes.push({at:offset+Math.min(.999,key.at)*s.duration,hz,end,length,type,gain:.002*(s.fxVolume??50)});
@@ -119,7 +122,9 @@ export function score(studio,sequences,scenes,levels){
  return notes.filter(n=>n.at<duration);
 }
 export function schedule(ctx,notes,start=0){
- for(const {at,hz,length,gain,end,type} of notes){
+ for(const note of notes){
+   if(note.kind){playBed(ctx,note,start);continue;}
+   const {at,hz,length,gain,end,type}=note;
    const t=start+at,o=ctx.createOscillator(),g=ctx.createGain();
    o.type=type;o.frequency.setValueAtTime(hz,t);o.frequency.exponentialRampToValueAtTime(end,t+length);
    g.gain.setValueAtTime(0,t);g.gain.linearRampToValueAtTime(gain,t+.008);g.gain.exponentialRampToValueAtTime(.00001,t+length);

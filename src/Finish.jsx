@@ -14,11 +14,11 @@ export function Finish({options={},change,locked,shorts,cues}){
    link.download='frameforge.srt';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
  }
  return <details className="v7">
-  <summary>Finishing studio · V11</summary>
+  <summary>Finishing studio · V12</summary>
   <fieldset disabled={locked}>
    {select('Studio lighting','lighting',['Natural','Softbox','Dramatic'])}
    {select('Lens','lens',['Clean','Vignette','Widescreen'])}
-   {select('Atmosphere','weather',['Clear','Rain','Snow'])}
+   {select('Atmosphere','weather',['Clear','Rain','Snow','Fireflies','Petals','Mist'])}
    {select('Colour grade','grade',['Original','Dusk','Amber'])}
    {select('Transition','transition',['Automatic','Cut','Fade','Iris','White'])}
    {select('Camera motion','motion',['Original','Rise','Arc','Push in'])}

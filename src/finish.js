@@ -46,6 +46,37 @@ function atmosphere(ctx,w,h,time,f){
    shade.addColorStop(1,f.grade==='Amber'?'#77224c38':'#0319367a');
    ctx.fillStyle=shade;ctx.fillRect(0,0,w,h);
  }
+ if(f.weather==='Mist'){
+   ctx.save();
+   for(let i=0;i<4;i++){
+     const y=h*(.62+i*.12+.05*Math.sin(time*.55+i));
+     const fog=ctx.createLinearGradient(0,y-h*.21,0,y+h*.21);
+     fog.addColorStop(0,'#c8dafa00');fog.addColorStop(.5,'#c8dafa25');fog.addColorStop(1,'#c8dafa00');
+     ctx.fillStyle=fog;ctx.fillRect(0,y-h*.21,w,h*.42);
+   }
+   ctx.restore();return;
+ }
+ const petals=f.weather==='Petals';
+ if(petals||f.weather==='Fireflies'){
+   ctx.save();
+   const unit=Math.min(w,h);
+   for(let i=1;i<=44;i++){
+     const d=.5+(i*17%37)/37,phase=i+time*d;
+     const x=((i*.423+1+(petals?time*.045:.06*Math.sin(phase)))%1)*w;
+     const y=(i*.618+1+(petals?time*d*.105:.035*Math.cos(phase)))%1*h;
+     ctx.globalAlpha=.56+.34*Math.sin(phase*2);
+     if(petals){
+       ctx.fillStyle=i%2?'#ffd5e3':'#ff96bb';ctx.beginPath();
+       ctx.ellipse(x,y,unit*.009*d,unit*.004*d,phase*2,0,Math.PI*2);ctx.fill();
+     }else{
+       for(const radius of [.012,.004]){
+         ctx.fillStyle=radius>.01?'#ffdc5840':'#fff3a1';
+         ctx.beginPath();ctx.arc(x,y,unit*radius*d,0,Math.PI*2);ctx.fill();
+       }
+     }
+   }
+   ctx.restore();return;
+ }
  const rain=f.weather==='Rain',snow=f.weather==='Snow';
  if(!rain&&!snow)return;
  ctx.save();

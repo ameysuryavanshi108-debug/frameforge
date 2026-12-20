@@ -1,0 +1,8 @@
+.desk12 summary{color:#a7f2e1}
+.desk12 .full12{grid-column:1/-1}
+.desk12 .presets12,.desk12 .strip12{display:flex;gap:5px;flex-wrap:wrap;min-width:0}
+.desk12 .presets12 button{flex:auto}
+.desk12 .strip12 button{flex:1 1 68px;border-top:3px solid #8696e8}
+.desk12 small{display:block;margin-top:4px;opacity:.8}
+.desk12 button{min-height:42px;cursor:pointer}
+.desk12 button:focus-visible{outline:2px solid #77dfd2}

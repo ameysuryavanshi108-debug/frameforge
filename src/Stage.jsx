@@ -27,7 +27,7 @@ export function Stage({scene,sequence,seed,edit,locked,shorts,still,seek}){
  <summary>Director’s stage · V9</summary>
  <fieldset disabled={locked}>
  <label className="span9">Scene title on screen<input aria-label="Screen title" maxLength={54} placeholder="Optional opening title" value={scene.headline||''} onChange={e=>edit({headline:e.target.value})}/></label>
- {setting('Scene weather','weather',['Clear','Rain','Snow'])}
+ {setting('Scene weather','weather',['Clear','Rain','Snow','Fireflies','Petals','Mist'])}
  {setting('Scene grade','grade',['Original','Dusk','Amber'])}
  {setting('Scene motion','motion',['Original','Arc','Rise','Push in'])}
  <button disabled={!still} onClick={still}>Save frame PNG</button>

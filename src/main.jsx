@@ -1,3 +1,5 @@
+import {ShotDesk} from './ShotDesk.jsx';
+import {frameShot,splitShots,suggestShots} from './shots.js';
 import {greet,reachHand,blinkAt,articulation} from './performance.js';
 import {analyzeScenes} from './story.js';
 import {StoryReview} from './StoryReview.jsx';
@@ -139,7 +141,10 @@ function App({initial,replace}){
    const prev=list.at(-1);
    (undo?setFuture:setPast)(h=>[...h,{scenes,active}]);
    (undo?setPast:setFuture)(list.slice(0,-1));
-   invalidateGeneratedNarration();seek(0);setScenes(prev.scenes);setActive(prev.active);
+   // Camera and sound edits do not invalidate the existing recording.
+   if(prev.scenes.length!==scenes.length||prev.scenes.some((s,i)=>
+     ['id','text','duration','tone','neural','speaker','actorOverride','expression','action','beats','direction'].some(k=>s[k]!==scenes[i][k])))invalidateGeneratedNarration();
+   seek(0);setScenes(prev.scenes);activeRef.current=prev.active;setActive(prev.active);
  };
  const selectScene=i=>{if(canEditScenes()){seek(0);activeRef.current=i;setActive(i);sceneStartTimeRef.current=Date.now();}};
  const resetProject=(nextScript,nextScenes,message)=>{
@@ -150,6 +155,12 @@ function App({initial,replace}){
   if(!canEditScenes())return;
   const next=splitScript(script).map(stageDirections);
   resetProject(script,next,`${next.length} scenes created`);
+ };
+ const directShots=()=>{
+   const next=scenes.map((s,i)=>suggestShots(s,analysis.plan[i],analysis.actions[i]));
+   const count=next.filter((s,i)=>s!==scenes[i]).length;
+   if(count)changeScenes(next);
+   setStatus(count?'Added camera cuts to '+count+' scene'+(count===1?'':'s')+'. Undo restores the previous shots.':'No eligible scenes. Existing cameras, short scenes and paired or ball actions are preserved.');
  };
  const editScene=(id,patch)=>{
    if(['text','action','partnerAction','actorOverride'].some(k=>k in patch))patch.cuts=undefined;
@@ -600,7 +611,7 @@ function App({initial,replace}){
      const ground=({sports:.22,road:.221,cafe:.221,shop:.21,park:.17,interior:.21,classroom:.21})[plan.location]??.01;
      const anchor=anchors[plan.location]||anchors.road;
      showWorld(plan.props??activeScene.props,anchor,ground,fraction,elapsed);
-     let action='idle',cut=idx!==previousIndex||!isPlaying||sample?.time===0;
+     let shotActor=0,action='idle',cut=idx!==previousIndex||!isPlaying||sample?.time===0;
      if(!shorts){
      const states=sampleCast(sequence,local);
      for(let i=0;i<states.length;i++){
@@ -615,7 +626,7 @@ function App({initial,replace}){
      const playing=states.filter(s=>s.e&&!['idle','receive'].includes(s.e.action));
      const propEvent=playing.find(s=>sports.has(s.e.action))?.e;
      const focus=propEvent||playing.find(s=>s.e.action==='talk')?.e||playing[0]?.e||states.find(s=>s.e)?.e;
-     const actor=focus?.n??0;action=focus?.action||'idle';
+     const actor=focus?.n??0;shotActor=actor;action=focus?.action||'idle';
      const interactive=(plan.props??activeScene.props)?.filter(p=>p.trigger>=0&&['Gate','Chest','Beacon','Crystal','Switch'].includes(p.type))||[];
      const prop=interactive.find(p=>fraction>=p.trigger-.17&&fraction<=p.trigger+.32);
      const path=propEvent?ballPath(states,propEvent,ground,basket):null;
@@ -849,11 +860,12 @@ function App({initial,replace}){
          if(layer.width!==w||layer.height!==h){layer.width=w;layer.height=h;}
          const ctx=layer.getContext('2d');ctx.clearRect(0,0,w,h);composite(ctx,activeScene,local,elapsed,idx,timelineScenesRef.current.length,shorts,showCaptions,finish,voiced?voiceEnvelopeRef.current:null);
        }
+     const directed=!shorts&&frameShot(activeScene.shots,fraction,activeScene.duration,sequence.visible,plan.speaker,shotActor,cast,desiredPos,desiredTarget,camera.aspect);
      const [pan,lift,dolly]=sampleKeys(activeScene.keys?.Camera,fraction);
      desiredPos.x+=pan;desiredPos.y=Math.max(ground+.65,desiredPos.y+lift);
      desiredPos.z+=dolly;
      const reverse=['kick','shoot'].includes(action);
-     const blend=sample?.still||cut||reverse!==camera.userData.reverse?1:1-Math.exp(-dt*8);
+     const blend=directed||sample?.still||cut||reverse!==camera.userData.reverse?1:1-Math.exp(-dt*8);
      camera.userData.reverse=reverse;
      if(isPlaying||sceneChanged){camera.position.lerp(desiredPos,blend);controls.target.lerp(desiredTarget,blend);}
      controls.update();
@@ -995,6 +1007,7 @@ function App({initial,replace}){
      const k=Math.max(1,Math.min(words.length-1,Math.round(words.length*scrub/current.duration)));
      a.cuts=b.cuts=undefined;
      a.text=words.slice(0,k).join(' ');b.text=words.slice(k).join(' ');
+     [a.shots,b.shots]=splitShots(current.shots,scrub/current.duration);
      [a.beats,b.beats]=splitBeats(current.beats&&beatsFrom(analysis.events[active],current.duration),scrub/current.duration);
      b.marks=undefined;b.headline='';
      a.duration=scrub;b.duration=current.duration-scrub;
@@ -1027,7 +1040,7 @@ function App({initial,replace}){
  };
  const voices=typeof speechSynthesis!=='undefined'?speechSynthesis.getVoices():[];
  return <div className="app">
-  <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">V11.0</span></div><div className="top-actions"><span className="saved"><span className="dot"/> {storageError?'Storage full':'Local autosave'}</span><button className="icon-btn" title="Settings" onClick={()=>{const panel=document.querySelector('.studio6');panel.open=true;panel.scrollIntoView({block:'center'});}}><Settings2 size={18}/></button><span className="avatar">F</span></div></header>
+  <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">V12.0</span></div><div className="top-actions"><span className="saved"><span className="dot"/> {storageError?'Storage full':'Local autosave'}</span><button className="icon-btn" title="Settings" onClick={()=>{const panel=document.querySelector('.studio6');panel.open=true;panel.scrollIntoView({block:'center'});}}><Settings2 size={18}/></button><span className="avatar">F</span></div></header>
   <main className="shell">
    <aside className="sidebar"><div className="side-label">WORKSPACE</div><button className="side-item active"><Film size={17}/> Video studio</button><button className="side-item" onClick={blank}><RotateCcw size={17}/> New project</button><div className="side-bottom"><div className="free-card"><Sparkles size={17}/><b>Free studio</b><p>Create story videos with tools already in your browser.</p><span>NO API KEY REQUIRED</span></div><div className="profile"><div className="avatar">F</div><div><b>My workspace</b><small>Local project</small></div><ChevronDown size={16}/></div></div></aside>
    <section className="content"><div className="page-head"><div><div className="eyebrow">FRAMEFORGE / DIRECTOR WORKSPACE</div><h1>Story studio</h1><p>Write dialogue, review continuity and direct the cast.</p></div><div className="head-actions"><button className="btn secondary" onClick={blank}><Plus size={16}/> New</button><button className="btn primary" onClick={rebuild}><WandSparkles size={16}/> Generate scenes</button></div></div>
@@ -1059,6 +1072,7 @@ function App({initial,replace}){
    <button className="text-btn" disabled={locked} onClick={()=>editScene(current.id,{cuts:undefined})}>Reset timing</button></details>}
   <small>Drag to inspect a pose. Split divides the words at the nearest estimated time.</small></>}
  </section>
+ {current&&<ShotDesk direct={directShots} names={analysis.cast} scene={current} visible={analysis.actions[active].visible} locked={locked} edit={patch=>editScene(current.id,patch)} scrub={scrub} seek={seek} shorts={shorts}/>}
  {current&&<Stage key={current.id} scene={current} sequence={analysis.actions[active]} seed={beatsFrom(analysis.events[active],current.duration)} edit={patch=>editScene(current.id,patch)} locked={locked} shorts={shorts} still={previewEnabled&&!graphicsError?framePNG:null} seek={seek}/>}
  {current&&<Finish options={studio.finish} locked={locked} shorts={shorts} change={finish=>setStudio({...studio,finish})} cues={exportInfo(scenes,true).cues}/>}
  {current&&<Tools7 location={analysis.plan[active]?.location} scene={current} locked={locked} edit={patch=>editScene(current.id,patch)} all={patch=>changeScenes(old=>old.map(s=>({...s,...patch})))} scrub={scrub} seek={seek} shorts={shorts} toggle={()=>{if(!shorts){previousFormat.current=format;setFormat('9:16');}else setFormat(previousFormat.current);setShorts(!shorts);}}/>}
@@ -1120,4 +1134,3 @@ function Workspace(){
  return <App key={project.id} initial={project.data} replace={data=>open({id:project.id+1,data})}/>;
 }
 createRoot(document.getElementById('root')).render(<Workspace/>);
-
