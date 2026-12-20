@@ -96,6 +96,7 @@ export function stageDirections(scene){
  const t=(scene.direction||scene.text).toLowerCase().replace(/^(blue|red|green|yellow|purple)\s*:.*$/,'').replace(/["“][^"”]*["”]/g,'');
  const props=[];
  for(const [pattern,type,x,z,color] of [
+   [/\b(?:press(?:es|ed|ing)?|push(?:es|ed|ing)?|flip(?:s|ped|ping)?) (?:the |a )?(?:button|switch)\b/,'Switch',.45,1,'#f94555'],
    [/\bopen(?:s|ed|ing)? (?:the |a )?(?:treasure )?chest\b/,'Chest',.45,1,'#955a39'],
    [/\bopen(?:s|ed|ing)? (?:the |a )?gate\b/,'Gate',0,-3,'#8f6261'],
    [/\b(?:activate[ds]?|lit|lights?) (?:the |a )?beacon\b/,'Beacon',1,-1,'#ffad49'],

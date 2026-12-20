@@ -1,3 +1,4 @@
+import {greet,reachHand,blinkAt,articulation} from './performance.js';
 import {analyzeScenes} from './story.js';
 import {StoryReview} from './StoryReview.jsx';
 import {Stage,Presets} from './Stage.jsx';
@@ -287,6 +288,17 @@ function App({initial,replace}){
      }
      if(config.outfit==='Trail jacket'){
        for(const k of [-1,1])torso.add(part(.41,1.09,.14,config.accent||'#d69443',k*.29,0,.315));
+     }
+     if(config.outfit==='Flight jacket'){
+       for(const k of [-1,1]){
+         torso.add(part(.42,.36,.1,'#243349',k*.29,-.25,.34));
+         torso.add(part(.43,.08,.14,config.accent||'#ff933d',k*.29,-.10,.36));
+       }
+       torso.add(part(1.19,.14,.68,'#243349',0,-.56,0));
+     }
+     if(config.outfit==='Sailor'){
+       for(let j=0;j<4;j++)torso.add(part(1.14,.078,.595,'#fff9eb',0,-.43+j*.23,0));
+       for(const k of [-1,1])torso.add(part(.12,.62,.09,'#d94d45',k*.105,.31,.36,k*.35));
      }
      if(config.outfit==='Pixel')for(let i=0;i<9;i+=2)torso.add(part(.22,.22,.1,config.accent||'#88efff',(i%3-1)*.23,.1-Math.floor(i/3)*.23,.38));
      const neck=part(.28,.32,.3,skinColor,0,2.38,0);
@@ -578,8 +590,8 @@ function App({initial,replace}){
      const dt=sample?.dt??Math.min(.08,Math.max(0,elapsed-previousTime));
      previousTime=elapsed;
      const light=activeScene?.light||plan.lighting||environment;
-     switchSet(plan.location);
-     cinema.update(light,plan.location,bulbMat);
+     switchSet(plan.location,elapsed);
+     cinema.update(light,plan.location,bulbMat,visual.current.finish?.lighting);
      const sequence=sceneActionsRef.current[idx];
      if(!sequence){showWorld([]);cast.forEach(c=>c.group.visible=false);shadows.forEach(m=>m.visible=false);meals.forEach(m=>m.visible=false);ball.visible=false;cinema.frame(camera,controls.target,light);renderer.render(scene,camera);return;}
 
@@ -587,7 +599,7 @@ function App({initial,replace}){
      const style=activeScene?.cameraOverride||cameraStyle;
      const ground=({sports:.22,road:.221,cafe:.221,shop:.21,park:.17,interior:.21,classroom:.21})[plan.location]??.01;
      const anchor=anchors[plan.location]||anchors.road;
-     showWorld(plan.props??activeScene.props,anchor,ground,fraction);
+     showWorld(plan.props??activeScene.props,anchor,ground,fraction,elapsed);
      let action='idle',cut=idx!==previousIndex||!isPlaying||sample?.time===0;
      if(!shorts){
      const states=sampleCast(sequence,local);
@@ -604,7 +616,7 @@ function App({initial,replace}){
      const propEvent=playing.find(s=>sports.has(s.e.action))?.e;
      const focus=propEvent||playing.find(s=>s.e.action==='talk')?.e||playing[0]?.e||states.find(s=>s.e)?.e;
      const actor=focus?.n??0;action=focus?.action||'idle';
-     const interactive=(plan.props??activeScene.props)?.filter(p=>p.trigger>=0&&['Gate','Chest','Beacon','Crystal'].includes(p.type))||[];
+     const interactive=(plan.props??activeScene.props)?.filter(p=>p.trigger>=0&&['Gate','Chest','Beacon','Crystal','Switch'].includes(p.type))||[];
      const prop=interactive.find(p=>fraction>=p.trigger-.17&&fraction<=p.trigger+.32);
      const path=propEvent?ballPath(states,propEvent,ground,basket):null;
      const expression=sceneExpressionsRef.current[idx]||'neutral';
@@ -624,6 +636,9 @@ function App({initial,replace}){
          c.spine.rotation.x+=reach*(prop.type==='Chest'?.36:.13);
          c.rightArm.rotation.x-=reach*(prop.type==='Chest'?1.1:1.5);
          c.headGroup.rotation.x+=reach*.12;
+         const handle=new THREE.Vector3(anchor[0]+prop.x,ground+prop.size*({Switch:2.34,Chest:1,Gate:2,Beacon:3.4,Crystal:1.4}[prop.type]),anchor[1]+prop.z);
+         const side=c.group.worldToLocal(handle.clone()).x;
+         reachHand(side<-.1?c.leftArm:c.rightArm,handle,reach);
        }
        if(cue.held===i&&!propEvent){
          for(const [arm,side] of [[c.leftArm,-1],[c.rightArm,1]]){
@@ -633,7 +648,12 @@ function App({initial,replace}){
        const shadow=shadows[i];
        shadow.visible=c.group.visible;
        shadow.position.set(state.x,ground+.028,state.z);
-       shadow.scale.setScalar(1/(1+Math.max(0,c.group.position.y-ground)*.32));
+       const height=Math.max(0,c.group.position.y-ground),spread=1/(1+height*.32);
+       const length=light==='sunset'?1.68:light==='night'?1.04:1.2;
+       shadow.scale.set(spread*length,spread,1);
+       shadow.rotation.z=.65;
+       shadow.position.x+=(length-1)*.74;
+       shadow.position.z-=(length-1)*.74;
        const meal=meals[i];
        meal.visible=cue.food.includes(i)||event?.action==='eat';
        if(meal.visible){
@@ -645,6 +665,7 @@ function App({initial,replace}){
          meal.scale.setScalar(size*1.25);
        }
      });
+     greet(cast,states,ground);
      ball.visible=!!path||cue.held!=null||!!cue.rest||plan.location==='sports';
      ball.material.color.set(basket?'#df8733':'#eeeeee');ballMarks.visible=!basket;seams.visible=basket;
      if(path){
@@ -716,12 +737,13 @@ function App({initial,replace}){
          c.leftBrow.rotation.z=.42;c.rightBrow.rotation.z=-.42;
        }
        if(talking){
-         const f=Math.floor(elapsed*50),levels=voiceEnvelopeRef.current;
-         const level=(sample?sample.voiced:!!voiceAudioRef.current||!isPlaying)&&levels?.[f]!=null?
-           (levels[f]*2+(levels[f-1]??levels[f])+(levels[f+1]??levels[f]))/4:null;
-         const energy=level==null?.35*Math.abs(Math.sin(elapsed*10)):Math.min(1,level*8);
+         const voiced=sample?sample.voiced:!!voiceAudioRef.current||!isPlaying;
+         const speech=voiced?articulation(voiceEnvelopeRef.current,brightnessRef.current,elapsed):null;
+         const energy=speech?.energy??.35*Math.abs(Math.sin(elapsed*10));
+         c.leftBrow.position.y+=energy*.048;c.rightBrow.position.y+=energy*.034;
+         c.headGroup.rotation.x+=energy*.046;
          if(energy>.05){
-           const bright=level?Math.min(1,(brightnessRef.current?.[f]||0)/(level+.001)*3):.55;
+           const bright=speech?.bright??.55;
            c.mouth.visible=true;c.smile.visible=false;
            c.mouth.scale.set(.82+bright*.52,.9+energy*(4-bright),1);
          }else if(kind!=='happy')c.mouth.scale.y=.7;
@@ -736,17 +758,21 @@ function App({initial,replace}){
        const mood=activeScene.faces?.[ids[i]]||(manual&&i===actor?expression:named||(i===actor&&!Object.keys(plan.faces).length?expression:'neutral'));
        const speaking=plan.speaker>=0?plan.speaker===i:event?.action==='talk';
        setFace(c,mood,(isPlaying||local>0)&&speaking);
-       const gaze=event&&['look','talk','pass','point','approach'].includes(event.action)&&states[event.target];
+       const gaze=event&&['look','talk','pass','point','approach','respond','high-five','handshake'].includes(event.action)&&states[event.target];
        const glance=gaze?Math.tanh(gaze.x-states[i].x)*.027:0;
        c.leftEye.position.x=-.19+glance;c.rightEye.position.x=.19+glance;
        if(mood==='sad')c.headGroup.rotation.x+=.16;
        if(mood==='surprised')c.headGroup.rotation.x-=.14;
-       const blink=Math.min(1,.12+Math.abs(((elapsed+i*.83)%3.9)-.12)*10);
+       const blink=blinkAt(elapsed,i);
+       const attentive=event?.action==='look'||event?.action==='respond';
+       if(attentive)c.headGroup.rotation.x+=.068*states[i].w*Math.sin(states[i].u*2*Math.PI);
+       if(mood==='scared')c.leftBrow.rotation.z+=.12*Math.sin(elapsed*5);
+       if(mood==='happy')c.headGroup.rotation.z+=.04*Math.sin(elapsed*2.3+i);
        c.leftEye.scale.y*=blink;c.rightEye.scale.y*=blink;
      });
      // Keep simultaneous performers and the ball inside the horizontal field of view.
      const subjects=playing.length?playing.map(s=>s.e.n):cast.map((_,i)=>i).filter(i=>sequence.visible[i]);
-     if(focus?.target!=null&&['pass','look','point','approach'].includes(action))subjects.push(focus.target);
+     if(focus?.target!=null&&['pass','look','point','approach','high-five','handshake'].includes(action))subjects.push(focus.target);
      if(plan.shot==='dialogue'&&sequence.visible.filter(Boolean).length===2){
        sequence.visible.forEach((v,n)=>{if(v)subjects.push(n);});
      }
@@ -1001,7 +1027,7 @@ function App({initial,replace}){
  };
  const voices=typeof speechSynthesis!=='undefined'?speechSynthesis.getVoices():[];
  return <div className="app">
-  <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">V10.0</span></div><div className="top-actions"><span className="saved"><span className="dot"/> {storageError?'Storage full':'Local autosave'}</span><button className="icon-btn" title="Settings" onClick={()=>{const panel=document.querySelector('.studio6');panel.open=true;panel.scrollIntoView({block:'center'});}}><Settings2 size={18}/></button><span className="avatar">F</span></div></header>
+  <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">V11.0</span></div><div className="top-actions"><span className="saved"><span className="dot"/> {storageError?'Storage full':'Local autosave'}</span><button className="icon-btn" title="Settings" onClick={()=>{const panel=document.querySelector('.studio6');panel.open=true;panel.scrollIntoView({block:'center'});}}><Settings2 size={18}/></button><span className="avatar">F</span></div></header>
   <main className="shell">
    <aside className="sidebar"><div className="side-label">WORKSPACE</div><button className="side-item active"><Film size={17}/> Video studio</button><button className="side-item" onClick={blank}><RotateCcw size={17}/> New project</button><div className="side-bottom"><div className="free-card"><Sparkles size={17}/><b>Free studio</b><p>Create story videos with tools already in your browser.</p><span>NO API KEY REQUIRED</span></div><div className="profile"><div className="avatar">F</div><div><b>My workspace</b><small>Local project</small></div><ChevronDown size={16}/></div></div></aside>
    <section className="content"><div className="page-head"><div><div className="eyebrow">FRAMEFORGE / DIRECTOR WORKSPACE</div><h1>Story studio</h1><p>Write dialogue, review continuity and direct the cast.</p></div><div className="head-actions"><button className="btn secondary" onClick={blank}><Plus size={16}/> New</button><button className="btn primary" onClick={rebuild}><WandSparkles size={16}/> Generate scenes</button></div></div>

@@ -98,6 +98,16 @@ export function composite(ctx,scene,local,time,index,count,shorts,captions,f={},
  const t=Math.max(0,Math.min(1,local/scene.duration));
  ctx.save();
  atmosphere(ctx,w,h,time,f);
+ if(f.lens==='Vignette'||f.lens==='Widescreen'){
+   const radius=Math.hypot(w,h)*.54;
+   const edge=ctx.createRadialGradient(w*.5,h*.47,radius*.32,w*.5,h*.47,radius);
+   edge.addColorStop(0,'#080d2100');edge.addColorStop(1,'#04091c8c');
+   ctx.fillStyle=edge;ctx.fillRect(0,0,w,h);
+   if(f.lens==='Widescreen'){
+     const bar=h*.048;
+     ctx.fillStyle='#060712';ctx.fillRect(0,0,w,bar);ctx.fillRect(0,h-bar,w,bar);
+   }
+ }
  if(scene.headline?.trim()){
    const size=Math.min(.062*w,.078*h);
    const top=f.position==='Top'&&!shorts?h*.75:h*.085;

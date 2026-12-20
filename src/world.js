@@ -1,5 +1,5 @@
 import * as T from 'three';
-export const objects=['Cottage','Tower','Pine','Gate','Chest','Beacon','Bench','Crystal'];
+export const objects=['Cottage','Tower','Pine','Gate','Chest','Beacon','Bench','Crystal','Switch','Crate','Windmill'];
 function make(type,color){
  const root=new T.Group();
  const box=(x,y,z,w,h,d,c=color,parent=root)=>{
@@ -22,6 +22,31 @@ function make(type,color){
    for(let j=0;j<3;j++){
      const m=new T.Mesh(new T.ConeGeometry(1.75-j*.31,2.6,9),new T.MeshStandardMaterial({color}));
      m.position.y=2.35+j;root.add(m);
+   }
+ }else if(type==='Switch'){
+   box(0,1,0,.9,2,.74,ink);
+   box(0,2,0,1.15,.16,.95,trim);
+   const button=box(0,2.27,0,.61,.39,.61);
+   const led=box(0,1.57,.38,.62,.15,.08,'#ee6c54');
+   animate=u=>{
+     button.position.y=2.27-.24*u;
+     led.material.emissive.set(u>.5?'#3affba':'#e74e38');led.material.emissiveIntensity=1.6;
+   };
+ }else if(type==='Windmill'){
+   box(0,2.3,0,.38,4.6,.38,wood);
+   const hub=new T.Group();root.add(hub);hub.position.set(0,4.55,.37);
+   box(0,0,.19,.46,.46,.42,trim,hub);
+   for(let i=0;i<4;i++){
+     const blade=new T.Group();hub.add(blade);blade.rotation.z=i*Math.PI/2;
+     box(.12,1.27,0,.54,1.76,.19,color,blade);
+     box(0,1,.02,.13,2,.2,wood,blade);
+   }
+   animate=(u,time)=>{hub.rotation.z=-time*1.6-.17*Math.sin(time*1.9);};
+ }else if(type==='Crate'){
+   box(0,.7,0,1.4,1.4,1.4);
+   for(const k of [-1,1]){
+     box(0,.7+k*.59,0,1.45,.14,1.45,wood);
+     box(0,.7,k*.71,1.7,.14,.05,trim).rotation.z=.72;
    }
  }else if(type==='Bench'){
    box(0,.86,0,3,.23,1);box(0,1.4,-.42,3,.9,.16);
@@ -54,7 +79,7 @@ function make(type,color){
 export function worldLayer(scene){
  const group=new T.Group();scene.add(group);
  const clear=m=>{group.remove(m);m.traverse(o=>{o.geometry?.dispose();o.material?.dispose();});};
- return (props=[],anchor,ground,t)=>{
+ return (props=[],anchor,ground,t,time=t)=>{
    while(group.children.length>props.length)clear(group.children.at(-1));
    props.forEach((p,i)=>{
      const id=p.type+p.color;
@@ -65,7 +90,7 @@ export function worldLayer(scene){
      }
      m.position.set(anchor[0]+p.x,ground,anchor[1]+p.z);
      m.rotation.y=p.angle*Math.PI/180;m.scale.setScalar(p.size);
-     m.userData.animate(p.trigger===-2?1:p.trigger<0?0:T.MathUtils.smoothstep(t,p.trigger,p.trigger+.14));
+     m.userData.animate(p.trigger===-2?1:p.trigger<0?0:T.MathUtils.smoothstep(t,p.trigger,p.trigger+.14),time);
    });
  };
 }

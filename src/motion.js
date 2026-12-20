@@ -1,10 +1,13 @@
+import {paired,limitPath} from './performance.js';
 import {extraLocations} from './locations.js';
 // Compile once per edit. Runtime sampling never searches the script or simulates earlier frames.
 export const ids=['lead','other','extra0','extra1','extra2'];
 export const names=['Blue','Red','Green','Yellow','Purple'];
-export const actions=['idle','bow','cheer','shrug','dance','duck','carry','drop','sit','stand','walk','run','approach','wave','point','nod','shake','jump','clap','talk','look','turn','hold','eat','kick','pass','dribble','shoot','bounce','catch','appear-behind'];
+export const actions=['idle','high-five','handshake','salute','think','stretch','bow','cheer','shrug','dance','duck','carry','drop','sit','stand','walk','run','approach','wave','point','nod','shake','jump','clap','talk','look','turn','hold','eat','kick','pass','dribble','shoot','bounce','catch','appear-behind'];
 export const sports=new Set(['kick','pass','dribble','shoot','bounce','catch']);
 const words={
+ 'high-five':'highfive',handshake:'handshake',salute:'salute salutes saluting saluted',
+ think:'think thinks thinking ponder ponders pondered',stretch:'stretch stretches stretching stretched',
  bow:'bow bows bowed bowing',cheer:'cheer cheers cheered cheering celebrate celebrates celebrated',
  shrug:'shrug shrugs shrugged shrugging',dance:'dance dances danced dancing',duck:'duck ducks ducked ducking crouch crouches crouched crouching',
  carry:'carryball',drop:'drop drops dropping dropped release released',sit:'sit sat sitting sits',stand:'standup',
@@ -33,6 +36,9 @@ const defaultTarget=id=>id==='lead'?'other':'lead';
 
 export function parse(text,duration=4){
  const input=text.toLowerCase()
+  .replace(/\b(?:gives?|gave)\s+(blue|red|green|yellow|purple)\s+a\s+high[- ]five\b/g,'highfive $1')
+  .replace(/\b(?:high[- ]?fives?|high[- ]?fived|high[- ]?fiving)\b/g,'highfive')
+  .replace(/\b(?:shake|shakes|shook|shaking) hands?(?: with)?\b/g,'handshake')
   .replace(/\b(stood|stand|stands|standing) up\b/g,'standup')
   .replace(/\b(?:sit|sat|sits) down\b/g,'sit')
   .replace(/\b(?:hold|holds|held|holding|carry|carries|carried|carrying|grab|grabs|grabbed|picked up) (?:a |the |his |her )?(?:basketball|football|ball)\b/g,'carryball').replace(/[’]/g,"'").replace(/["“]([^"”]+)["”]/g,' dialogue ')
@@ -73,7 +79,8 @@ export function parse(text,duration=4){
   const parallel=['while','as','meanwhile','simultaneously'].includes(join)||join==='and'&&actor!==subject;
   if(!beats.length||!parallel||beats.at(-1).some(e=>e.actor===actor))beats.push([]);
   current={actor,action,modifier};beats.at(-1).push(current);
-  if(together||shared){
+   if(paired.has(action)&&shared){current.target=shared;}
+   else if(together||shared){
     const second=shared||defaultTarget(actor);
     if(second!==actor)beats.at(-1).push({...current,actor:second});
   }
@@ -129,7 +136,7 @@ export function compile(plans,events){
    for(const clip of clips){
      participants.add(clip.actor);
      if(clip.target)participants.add(clip.target);
-     else if(['approach','pass','look','point','appear-behind'].includes(clip.action))participants.add(defaultTarget(clip.actor));
+     else if(['approach','pass','look','point','appear-behind','high-five','handshake'].includes(clip.action))participants.add(defaultTarget(clip.actor));
    }
    const base=same?previous:formation(plan.location,[...new Set([...participants,...ids])]);
    const anchor=anchors[plan.location]||anchors.road;
@@ -142,13 +149,25 @@ export function compile(plans,events){
    const visible=ids.map((id,n)=>participants.has(id)||(plan.extras>0&&n<2+plan.extras)||
      (!plan.named&&n<2));
    const initialOwner=owner;
+   const duration=clips.reduce((t,e)=>Math.max(t,e.end),0);
    for(const e of clips){
      const n=ids.indexOf(e.actor),target=ids.indexOf(e.target||defaultTarget(e.actor));
      const from=end[n],to={...from},peer=end[target];
      const dx=peer.x-from.x,dz=peer.z-from.z,d=Math.hypot(dx,dz);
      const span=e.end-e.start;
      const run=e.action==='run',toward=e.action==='approach'||(e.modifier==='toward'&&e.target)||(e.target&&moving.has(e.action)&&e.direction!=='away');
-     if(moving.has(e.action)){
+     let linked=false;
+     if(paired.has(e.action)){
+       linked=!clips.some(c=>c.actor===ids[target]&&c.start<e.end&&c.end>e.start)&&
+         !tracks[target].some(c=>c.start<e.end&&c.end>e.start);
+       const angle=Math.atan2(dx,dz);
+       to.yaw=angle*.42;
+       if(linked){
+         const facing={...peer,yaw:Math.atan2(-dx,-dz)*.42};
+         tracks[target].push({actor:ids[target],action:'respond',n:target,target:n,start:e.start,end:e.end,from:peer,to:facing,distance:0});
+         end[target]=facing;
+       }
+     }else if(moving.has(e.action)){
        const speed=(run?4.3:1.85)*(['gently','slowly'].includes(e.modifier)?.58:['quickly','fast'].includes(e.modifier)?1.35:1);
        let travel=Math.min(span*speed,run?8:4.6);
        let yaw=e.direction==='left'?-1.35:e.direction==='right'?1.35:e.direction==='away'?Math.atan2(-dx,-dz):n%2?0.62:-0.62;
@@ -169,6 +188,7 @@ export function compile(plans,events){
            to.x=from.x+vx*limit;to.z=from.z+vz*limit;
          }
        }
+       limitPath(from,to,anchor,plan.props,e.start,e.end,duration);
        if(Math.hypot(to.x-from.x,to.z-from.z)>.01)to.yaw=Math.atan2(to.x-from.x,to.z-from.z);
      }else if(e.action==='turn'&&!e.target)to.yaw+=e.direction==='left'?-Math.PI/2:e.direction==='right'?Math.PI/2:Math.PI;
      else if(e.action==='appear-behind'){to.x=peer.x;to.z=peer.z-2.5;to.yaw=0;}
@@ -180,9 +200,27 @@ export function compile(plans,events){
        tracks[target].push({actor:ids[target],action:'receive',n:target,target:n,start:e.start,end:e.end,from:peer,to:facing,distance:0});
        end[target]=facing;
      }
-     const clip={...e,n,target,basket:plan.ballType==='basketball',from,to,distance:Math.hypot(to.x-from.x,to.z-from.z)};
+     if(e.action==='sit')to.seated=true;
+     else if(e.action==='stand'||moving.has(e.action)||e.action==='jump')to.seated=false;
+     const clip={...e,n,target,linked,basket:plan.ballType==='basketball',from,to,distance:Math.hypot(to.x-from.x,to.z-from.z)};
      tracks[n].push(clip);end[n]=to;
      if(sports.has(e.action))owner=e.action==='pass'?target:['kick','shoot'].includes(e.action)?null:n;
+   }
+   // Carry stride phase through adjacent locomotion clips, even at a speed change.
+   for(const track of tracks){
+     let phase=0;
+     for(let j=0;j<track.length;j++){
+       const e=track[j],next=track[j+1];
+       e.phase=phase;
+       if(e.distance>0&&moving.has(e.action)){
+         phase+=e.distance/(e.action==='run'?2.95:1.92);
+         if(next?.distance>0&&moving.has(next.action)&&next.start===e.end&&
+           (e.to.x-e.from.x)*(next.to.x-next.from.x)+(e.to.z-e.from.z)*(next.to.z-next.from.z)>0){
+           next.fromRun=Number(e.action==='run');
+           e.flowOut=true;next.flowIn=true;
+         }
+       }
+     }
    }
    previous=end;location=plan.location;
    return {tracks,start,visible,initialOwner,location};
@@ -196,9 +234,11 @@ export function sampleTrack(track,start,time){
    if(time>=e.end){pose=e.to;continue}
    const span=e.end-e.start,u=clamp((time-e.start)/span);
    const ramp=Math.min(.22,.32/span);
-   const p=u<ramp?u*u/(2*ramp):u>1-ramp?1-ramp-(1-u)**2/(2*ramp):u-ramp/2;
-   const f=p/(1-ramp),w=ease(u/ramp)*ease((1-u)/ramp);
-   return {x:mix(e.from.x,e.to.x,f),z:mix(e.from.z,e.to.z,f),yaw:arc(e.from.yaw,e.to.yaw,ease(u/Math.min(.45,.42/span))),e,u,w,distance:f*e.distance};
+   const enter=e.flowIn?0:ramp,exit=e.flowOut?0:ramp,norm=1-(enter+exit)/2;
+   const p=u<enter?u*u/(2*enter):u>1-exit?norm-(1-u)**2/(2*exit):u-enter/2;
+   const f=p/norm,w=ease(u/ramp)*ease((1-u)/ramp);
+   return {seated:e.from.seated&&!moving.has(e.action)&&e.action!=='jump',gaitWeight:(e.flowIn?1:ease(u/ramp))*(e.flowOut?1:ease((1-u)/ramp)),
+     x:mix(e.from.x,e.to.x,f),z:mix(e.from.z,e.to.z,f),yaw:arc(e.from.yaw,e.to.yaw,ease(u/Math.min(.45,.42/span))),e,u,w,distance:f*e.distance};
  }
  return {...pose,u:0,w:0,distance:0};
 }
@@ -207,24 +247,32 @@ export function sampleTrack(track,start,time){
 export function poseRig(rig,state,time,index,ground,receiving=0){
  const {x,z,yaw,e,u,w,distance}=state,action=e?.action;
  const run=action==='run',stride=run?2.95:1.92;
- const gait=e?.distance>.01&&moving.has(action)?w:0;
- const phase=distance/stride+index*.5;
- const wave=Math.cos((phase-(run?.185:.29))*Math.PI*2),breath=Math.sin(time*2.35+index*1.6);
+ const speedMix=e?.flowIn?mix(e.fromRun,Number(run),ease(u*Math.max(2,(e.end-e.start)/.22))):Number(run);
+ const gait=e?.distance>.01&&moving.has(action)?(state.gaitWeight??w):0;
+ const phase=(e?.phase||0)+distance/stride+index*.5;
+ const wave=Math.cos((phase-(mix(.29,.185,speedMix)))*Math.PI*2),breath=Math.sin(time*2.35+index*1.6);
  const jump=action==='jump'?Math.sin(Math.PI*clamp((u-.16)/.68)):0;
- const seated=action==='sit'?ease(u*2):action==='stand'?1-ease(u*2):0;
+ const seated=action==='sit'?ease(u*2):action==='stand'?1-ease(u*2):state.seated?1:0;
  const groove=action==='dance'?w*Math.sin(2*Math.PI*(time*1.15+index*.21)):0;
  const bow=action==='bow'?Math.sin(u*Math.PI)**2:0;
  const shrug=action==='shrug'?w*Math.sin(u*Math.PI):0;
  const cheer=action==='cheer'?w:0;
  const crouch=.5*(action==='duck'?w:0)+.09*groove*groove+seated*.44+(action==='jump'?Math.sin(Math.PI*u)**2*(1-jump)*.38:0);
  const scale=rig.group.scale.x;
- const bob=gait*((run?.13:.055)*wave*wave-.07);
+ const bob=gait*((mix(.055,.13,speedMix))*wave*wave-.07);
  rig.group.position.set(x,ground+scale*(bob+jump*.94-crouch),z);
  rig.group.rotation.y=yaw;
- rig.spine.rotation.set(gait*(run?.22:.065)+crouch*.8+breath*.008,-wave*gait*.11,wave*gait*.045);
+ rig.spine.rotation.set(gait*(mix(.065,.22,speedMix))+crouch*.8+breath*.008,-wave*gait*.11,wave*gait*.045);
  rig.headGroup.rotation.set(breath*.018+(action==='nod'?w*.28*Math.sin(4*Math.PI*u):0),
    Math.sin(time*.78+index)*.055+(action==='shake'?w*.42*Math.sin(5*Math.PI*u):0),.018*breath);
  // The eyes and head lead a turn. The chest follows and settles as the feet plant.
+ const shift=Math.sin(phase*Math.PI*2)*gait;
+ rig.spine.rotation.z+=shift*(mix(.056,.04,speedMix));
+ rig.headGroup.rotation.z-=shift*.035;
+ rig.headGroup.rotation.y+=.085*shift;
+ if(action==='think'){rig.headGroup.rotation.z+=w*.19;rig.headGroup.rotation.x+=w*.11;}
+ if(action==='stretch')rig.spine.rotation.z+=w*.19*Math.sin(u*2*Math.PI);
+ if(paired.has(action)||action==='respond')rig.spine.rotation.x+=.095*w;
  rig.spine.rotation.x+=bow*.88;
  rig.spine.rotation.z+=groove*.24+shrug*.055;
  rig.spine.rotation.y+=groove*.22;
@@ -242,11 +290,11 @@ export function poseRig(rig,state,time,index,ground,receiving=0){
  const pulse=Math.sin(2*Math.PI*u);
  for(const side of [-1,1]){
    const leg=side<0?rig.leftLeg:rig.rightLeg,arm=side<0?rig.leftArm:rig.rightArm;
-   const cycle=(phase+(side<0?.5:0))%1,stance=run?.37:.58;
+   const cycle=(phase+(side<0?.5:0))%1,stance=mix(.58,.37,speedMix);
    const lift=clamp((cycle-stance)/(1-stance));
-   const range=stride*stance/(2*scale);
+   const range=mix(1.92,2.95,speedMix)*stance/(2*scale);
    const footZ=gait*range*(cycle<stance?1-2*cycle/stance:2*ease(lift)-1);
-   const footY=clamp(.94+bob-crouch-gait*(run?.43:.2)*Math.sin(Math.PI*lift)**2-jump*.22,.38,.95);
+   const footY=clamp(.94+bob-crouch-gait*(mix(.2,.43,speedMix))*Math.sin(Math.PI*lift)**2-jump*.22,.38,.95);
    // Two bone inverse kinematics, with a level ankle through the support phase.
    const a=.513,b=.437,d=clamp(Math.hypot(footZ,footY),.08,a+b);
    let thigh=-Math.atan2(footZ,footY)-Math.acos(clamp((a*a+d*d-b*b)/(2*a*d),-1,1));
@@ -257,11 +305,14 @@ export function poseRig(rig,state,time,index,ground,receiving=0){
    }
    leg.rotation.x=thigh;leg.elbow.rotation.x=knee;
    leg.wrist.rotation.x=-thigh-knee+gait*.32*Math.sin(Math.PI*lift);
-   let shoulder=side*Math.cos((phase-.02)*Math.PI*2)*gait*(run?.88:.48)-jump*2.45;
-   let spread=side*(.045+jump*.33),elbow=-.09-gait*(run?1.04:.22);
+   let shoulder=side*Math.cos((phase-.02)*Math.PI*2)*gait*(mix(.48,.88,speedMix))-jump*2.45;
+   let spread=side*(.045+jump*.33),elbow=-.09-gait*(mix(.22,1.04,speedMix));
    spread+=side*(cheer*(2.44+.22*Math.sin(6*Math.PI*u))+shrug*.62+Math.abs(groove)*.57);
    elbow-=shrug*1.42+cheer*.26+Math.abs(groove)*.76;
    shoulder+=groove*side*.86-shrug*.28;
+   if(action==='salute'&&side===1){spread+=1.55*w;shoulder-=w*.86;elbow-=w*1.9;}
+   if(action==='think'&&side===1){shoulder-=.81*w;elbow-=1.94*w;spread-=.38*w;}
+   if(action==='stretch'){spread+=side*w*2.79;elbow-=w*.19;}
    if(action==='wave'&&side===1){shoulder-=.38*w;spread+=w*(2.48+.33*Math.sin(6*Math.PI*u));elbow-=w*.49;}
    if(action==='point'&&side===1){shoulder-=w*1.54;spread-=w*.22;}
    if(action==='talk'){shoulder-=w*(.48+side*.32*pulse);elbow-=w*(.8+.24*Math.cos(4*Math.PI*u));spread+=side*.19*w;}
@@ -280,9 +331,10 @@ export function poseRig(rig,state,time,index,ground,receiving=0){
    const reach=Math.max(receiving,action==='catch'?w:0);
    shoulder-=1.12*reach;elbow-=.38*reach;spread-=side*.38*reach;
    const follow=Math.sin(phase*2*Math.PI-.65)*side*gait;
-   elbow+=follow*(run?.19:.11);
+   elbow+=follow*(mix(.11,.19,speedMix));
    arm.wrist.rotation.z=side*(action==='wave'&&side===1?w*.36*Math.sin(6*Math.PI*u-.6):stress*.18);
    arm.wrist.rotation.x=follow*.15;
+   arm.elbow.rotation.set(0,0,0);arm.wrist.rotation.y=0;
    arm.rotation.set(shoulder,0,spread,'XZY');arm.elbow.rotation.x=elbow;
  }
 }

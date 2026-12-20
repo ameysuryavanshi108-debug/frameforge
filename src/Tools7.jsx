@@ -61,7 +61,7 @@ export function Tools7({location,scene,locked,edit,all,scrub,seek,shorts,toggle}
  <label>Selected object<select value={index} onChange={e=>select(+e.target.value)}>{props.map((p,i)=><option key={i} value={i}>{i+1} · {p.type}</option>)}</select></label>
  <label>Paint<input type="color" value={prop.color} onChange={e=>patch({color:e.target.value})}/></label>
  {['x','z','size','angle'].map((k,i)=><Slider key={k} label={['Horizontal','Depth','Size','Rotation'][i]} value={prop[k]} min={[-14,-15,.25,-180][i]} max={[14,6,3,180][i]} step={i===3?5:.1} update={v=>patch({[k]:v})}/>)}
- {['Gate','Beacon','Chest','Crystal'].includes(prop.type)&&<>
+ {['Gate','Beacon','Chest','Crystal','Switch'].includes(prop.type)&&<>
  <button onClick={()=>patch({trigger:Math.min(.86,time)})}>Animate here</button>
  <button onClick={()=>patch({trigger:-1})}>{prop.trigger<0?'Inactive':'Clear at '+(prop.trigger*scene.duration).toFixed(1)+'s'}</button></>}
  <button onClick={()=>edit({props:props.filter((_,i)=>i!==index)})}>Remove object</button>

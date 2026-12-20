@@ -7,7 +7,7 @@ import {compile,parse} from '../src/motion.js';
 
 test('each location has a working stage and a matching script cue',()=>{
  const scene=new Scene(),town=new Group(),switchTo=setSwitcher(scene,[town]);
- const lines=['beach','forest','snowy mountains','canyon','rooftop','arcade','castle','on the moon','train station','cherry blossom'];
+ const lines=['beach','forest','snowy mountains','canyon','rooftop','arcade','castle','on the moon','train station','cherry blossom','marina','telescope'];
  locations.forEach(([id],i)=>{
    assert.equal(inferLocation('Blue waves at the '+lines[i]),id);
    switchTo(id);

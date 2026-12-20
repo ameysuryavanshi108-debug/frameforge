@@ -73,6 +73,7 @@ export function createCinema(scene,ambient,sun,road,grass,mobile){
    new T.MeshBasicMaterial({side:T.BackSide,depthWrite:false,fog:false}));
  dome.renderOrder=10;scene.add(dome);
  const glass=new T.MeshStandardMaterial({color:'#83c6e2',roughness:.23,metalness:.12});
+ const rim=new T.DirectionalLight('#c3e7ff',.6);scene.add(rim);rim.target=sun.target;
  const keyLight=new T.PointLight(0xffcf95,0,14,2);scene.add(keyLight,sun.target);
  sun.shadow.camera.left=sun.shadow.camera.bottom=-20;
  sun.shadow.camera.right=sun.shadow.camera.top=20;
@@ -124,10 +125,10 @@ export function createCinema(scene,ambient,sun,road,grass,mobile){
    batch.receiveShadow=true;scene.add(batch);
  }
  let previous='',inside=false;
- function update(light,location,bulb){
+ function update(light,location,bulb,style="Natural"){
    const indoor=location==='interior'||location==='classroom';
    inside=indoor;
-   const id=light+location;
+   const id=light+location+style;
    if(id===previous)return;
    previous=id;
    const [, ,horizon,,fill,key,amb,power]=palettes[light]||palettes.day;
@@ -140,6 +141,15 @@ export function createCinema(scene,ambient,sun,road,grass,mobile){
    keyLight.position.set(-64,5.4,location==='interior'?70:-58);
    keyLight.color.set(indoor?'#ffcf95':night?'#dbebff':'#fff2e3');
    keyLight.intensity=indoor?39:night?23:30;
+   const dramatic=style==='Dramatic',soft=style==='Softbox';
+   rim.color.set(dramatic?'#6fcaff':light==='sunset'?'#ffb45e':'#c6e1ff');
+   rim.intensity=dramatic?2.1:night?1.05:.55;
+   if(dramatic){
+     ambient.intensity*=.62;keyLight.color.set('#ffd4a8');keyLight.intensity*=1.22;
+     scene.fog.near=18;scene.fog.far=86;
+   }else if(soft){
+     ambient.intensity*=1.26;sun.intensity*=.58;keyLight.intensity*=.86;
+   }
    glass.emissive.set(night?'#ffbd64':'#ff985a');
    glass.emissiveIntensity=night?1.25:light==='sunset'?.43:0;
    glass.color.set(night?'#443346':'#83c6e2');
@@ -153,6 +163,7 @@ export function createCinema(scene,ambient,sun,road,grass,mobile){
      keyLight.position.y+=.85;
    }
    sun.target.position.set(Math.round(target.x),0,Math.round(target.z));
+   rim.position.copy(sun.target);rim.position.x+=18;rim.position.z-=26;rim.position.y+=15;
    sun.position.copy(sun.target);
    sun.position.x-=32;sun.position.y+=light==='sunset'?24:54;sun.position.z+=32;
  }

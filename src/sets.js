@@ -17,7 +17,55 @@ export function buildSet(id){
  const cone=(...args)=>item('cone',...args),lit=(...args)=>item('lit',...args);
  const floor=(color,size=150)=>box(0,-.3,0,size,.6,size,color);
  const mountain=(x,z,h,c)=>cone(x,h/2,z,h*1.55,h,h*1.25,c);
- if(id==='beach'){
+ if(id==='harbor'){
+   box(0,-.99,0,220,1.5,220,'#1585a4');
+   for(let i=0;i<48;i++)box(0,-.17,16-i*.54,23,.34,.52,i%3?'#bc835e':'#d09872');
+   for(const x of [-11,11])for(let i=0;i<6;i++){
+     box(x,.35,12-i*4,.48,2.8,.48,'#704838');
+     box(x,1.49,12-i*4,.53,.23,.53,'#f3dfbe');
+   }
+   for(let i=0;i<95;i++)item('foam',rand()*60-30,-.2,-11-rand()*30,1+rand()*3,.045,.14,'#a9eced');
+   for(let i=-4;i<=4;i++)mountain(i*13,-58,7+rand()*9,'#41798b');
+   for(let i=0;i<12;i++)rock(3+rand()*9,-.4,-22+rand()*4,5,3+rand(),4,'#455367');
+   for(let i=0;i<7;i++)box(7,1.8+1.54*i,-20,3.7-.19*i,1.55,3.7-.19*i,i%2?'#db4f44':'#fff4dc');
+   box(7,12,-20,4,.38,4,'#223457');
+   lit(7,13,-20,2.1,2.1,2.1,'#ffea95');
+   for(const x of [-1,1])for(const z of [-1,1])box(7+x,13,-20+z,.18,2,.18,'#203957');
+   cone(7,14.8,-20,5,1.8,5,'#d64d38');
+   for(const [x,z] of [[-6,-15],[-14,-23],[14,-14]]){
+     box(x,.38,z,5,.92,1.8,'#143755');
+     box(x,.9,z,5.1,.16,1.89,'#f17648');
+     box(x,3.65,z,.095,6,.095,'#533827');
+     for(let j=0;j<15;j++){
+       const w=2.45-j*.15;
+       box(x-w/2-.09,1.38+j*.35,z,w,.36,.1,'#fff1ce');
+       box(x+w*.31+.1,1.38+j*.29,z,w*.62,.3,.1,'#ff9852');
+     }
+   }
+ }else if(id==='observatory'){
+   floor('#263657');
+   for(let i=0;i<15;i++)mountain(i*7-49,-46,11+rand()*19,'#46578b');
+   for(let i=-10;i<=10;i++){
+     box(i*2,.002,-1,1.97,.012,25,'#394870');
+     lit(i*2,.012,-4,1.87,.022,.077,'#65fff1');
+     box(i*2,1,-9,.1,2,.12,'#7993ab');
+   }
+   box(0,2,-9,42,.12,.16,'#647892');
+   for(const x of [-12,6]){
+     box(x,3,-18,11,6,10,'#7587aa');
+     item('dome',x,6,-18,10,10,10,'#dcecff');
+     box(x,6,-18,11,.32,11,'#182542');
+     for(let j=-3;j<=3;j++)lit(x+j*1.4,4,-12.93,.96,1.39,.1,'#ffcb77');
+     box(x-2,9.1,-15,1.8,7.7,1.85,'#202e55',.86);
+     box(x-5,11.7,-15,2.18,.68,2.18,'#84dede',.86);
+   }
+   for(let i=0;i<300;i++)lit(rand()*108-54,rand()*51,-51,.12,.12,.12,'#cee9ff');
+   item('planet',-5,11,-37,8,8,8,'#ffe7b0');
+   for(let i=0;i<72;i++){
+     const a=i*Math.PI/36;
+     lit(-5+Math.cos(a)*6.9,11+Math.cos(a)*1.45+Math.sin(a)*.65,-37+Math.sin(a)*5.5,.61,.14,.31,'#ffa783');
+   }
+ }else if(id==='beach'){
    box(0,-.36,5,100,.72,32,'#ffe2a2');
    box(0,-.8,0,230,1.5,230,'#1ab5cd');
    for(let i=0;i<55;i++)box(rand()*58-29,-.035,-11-rand()*22,rand()*5+.4,.035,.17,'#c0f8ef');
@@ -167,11 +215,23 @@ export function buildSet(id){
  }
  for(const [kind,rows] of batches){
    const geo=kind==='cone'?new T.ConeGeometry(.5,1,8):kind==='rock'?new T.IcosahedronGeometry(.5,1):
-     ['sky','planet'].includes(kind)?new T.SphereGeometry(.5,28,16):new T.BoxGeometry();
+     ['sky','planet','dome'].includes(kind)?new T.SphereGeometry(.5,28,16):new T.BoxGeometry();
    const mat=['sky','lit','planet'].includes(kind)?new T.MeshBasicMaterial({fog:false,side:kind==='sky'?T.BackSide:T.FrontSide}):new T.MeshStandardMaterial({roughness:.87});
    const mesh=new T.InstancedMesh(geo,mat,rows.length);
    rows.forEach(([matrix,color],i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,color);});
    mesh.receiveShadow=mat.isMeshStandardMaterial===true;
+   mesh.castShadow=mesh.receiveShadow&&kind!=='foam';
+   if(kind==='foam'){
+     const m=new T.Matrix4();
+     group.userData.frame=time=>{
+       rows.forEach(([base],i)=>{
+         m.copy(base);m.elements[12]+=Math.sin(time*1.12+i)*.48;
+         m.elements[13]+=.025*Math.cos(time*1.87+i);
+         mesh.setMatrixAt(i,m);
+       });
+       mesh.instanceMatrix.needsUpdate=true;
+     };
+   }
    group.add(mesh);
  }
  return group;
@@ -180,8 +240,8 @@ export function buildSet(id){
 export function setSwitcher(scene,town){
  const cache=new Map();
  let previous;
- return id=>{
-   if(id===previous)return;
+ return (id,time=0)=>{
+   if(id===previous){cache.get(id)?.userData.frame?.(time);return;}
    previous=id;
    const custom=Object.hasOwn(extraLocations,id);
    for(const obj of town)obj.visible=!custom;
@@ -189,5 +249,6 @@ export function setSwitcher(scene,town){
      const set=buildSet(id);cache.set(id,set);scene.add(set);
    }
    for(const [key,set] of cache)set.visible=key===id;
+   cache.get(id)?.userData.frame?.(time);
  };
 }

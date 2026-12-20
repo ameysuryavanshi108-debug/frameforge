@@ -158,6 +158,10 @@ function validate(scene,p,seq){
    const a=seq.start[i],b=seq.start[j];
    if(Math.hypot(a.x-b.x,a.z-b.z)<1.7)notes.push(names[i]+' and '+names[j]+' overlap. Adjust their starting marks.');
  }
+ for(const e of seq.tracks.flat())if(['high-five','handshake'].includes(e.action)){
+   if(!e.linked)notes.push('Your partner has a simultaneous cue. Give the greeting its own beat.');
+   else if(Math.hypot(e.from.x-seq.tracks[e.target].find(c=>c.start===e.start).from.x,e.from.z-seq.tracks[e.target].find(c=>c.start===e.start).from.z)>4.2)notes.push('Partners may be out of reach. Move them closer or add an approach beat.');
+ }
  if(p.speaker>=0&&!seq.visible[p.speaker])notes.push(names[p.speaker]+' speaks off screen.');
  if(scene.props&&stageDirections({...scene,props:undefined,direction:p.source}).props?.some(prop=>!scene.props.some(item=>item.type===prop.type)))notes.push('The direction refers to a missing prop. Add it in World.');
  if(seq.tracks.some(t=>t.some(e=>e.end-e.start<.22)))notes.push('An action lasts under 0.22 seconds. Extend the scene or simplify its beats.');
@@ -235,6 +239,7 @@ export function analyzeScenes(scenes,settings={}){
    else if(/\b(moonlight|after dark|pitch black)\b/i.test(line))p.lighting='night';
    else if(/\b(twilight|golden hour)\b/i.test(line))p.lighting='sunset';
    else if(last&&!/\b(night|midnight|[1-5]\s*a\.?m\.?|sunset|dusk|evening|morning|daylight|noon|sunrise)\b/i.test(line))p.lighting=last.lighting;
+   if(p.location==='observatory'&&last?.location!==p.location&&!/\b(day|morning|daylight|noon|sunset|evening)\b/i.test(line))p.lighting='night';
    if(scene.light)p.lighting=scene.light;
    p.named=!!scene.beats||!!scene.actorOverride||!!first||!!continuation;
    const occupied=new Set();

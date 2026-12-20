@@ -58,7 +58,7 @@ export function Stage({scene,sequence,seed,edit,locked,shorts,still,seek}){
  <button disabled={beats.length>=16} onClick={()=>{pick(beats.length);update([...beats,{weight:1/beats.length,actors:{[actor]:{action:'idle'}}}])}}>Add beat</button>
  <button disabled={beats.length<2} onClick={()=>{pick(Math.max(0,step-1));update(beats.filter((_,i)=>i!==step))}}>Remove beat</button>
  {scene.beats&&<button className="span9" onClick={()=>{pick(0);edit({beats:undefined,cuts:undefined})}}>Restore automatic actions</button>}
- <p className="span9">{scene.beats?'Manual beats override script actions. Change their duration in Beat timing above.':'Editing an action creates a manual sequence.'} Actors in one beat perform together. One ball is available.</p>
+ <p className="span9">{scene.beats?'Manual beats override script actions. Change their duration in Beat timing above.':'Editing an action creates a manual sequence.'} Actors in one beat perform together. For a high-five or handshake, choose a partner under Interact with and leave their cue free. One ball is available.</p>
  </>}
  </fieldset></details>;
 }
