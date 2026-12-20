@@ -98,12 +98,23 @@ export function composite(ctx,scene,local,time,index,count,shorts,captions,f={},
  const t=Math.max(0,Math.min(1,local/scene.duration));
  ctx.save();
  atmosphere(ctx,w,h,time,f);
+ if(scene.headline?.trim()){
+   const size=Math.min(.062*w,.078*h);
+   const top=f.position==='Top'&&!shorts?h*.75:h*.085;
+   const intro=Math.min(1,local/.35);
+   ctx.save();ctx.translate(.06*w,top+(1-intro)**3*size*.6);
+   ctx.fillStyle='#101628e6';ctx.fillRect(0,0,.88*w,size*1.72);
+   ctx.fillStyle=scene.highlight||f.accent||'#9aefdc';ctx.fillRect(0,0,.011*w,size*1.72);
+   ctx.fillStyle='#fff';ctx.font='bold '+size+'px Arial,sans-serif';
+   ctx.textBaseline='middle';ctx.textAlign='left';
+   ctx.fillText(scene.headline.trim(),.045*w,size*.86,.79*w);ctx.restore();
+ }
  const text=(scene.captionOverride??scene.text??'').trim();
  if(text&&(shorts||captions)){
    const progress=speechTime(levels,time-local,scene.duration,t);
    ctx.save();
    if(shorts&&(!f.layout||f.layout==='Stack'))titleCard(ctx,scene.highlight||!f.accent?scene:{...scene,highlight:f.accent},progress);
-   else if(!shorts&&(!f.subtitles||f.subtitles==='Classic'))classic(ctx,text,f.position==='Top');
+   else if(!shorts&&(!f.subtitles||f.subtitles==='Classic'))classic(ctx,text,f.position==='Top',progress);
    else{
      const words=text.split(/\s+/);
      type(ctx,words,wordIndex(words,progress),shorts?f.layout:f.subtitles,
@@ -127,7 +138,7 @@ export function composite(ctx,scene,local,time,index,count,shorts,captions,f={},
  ctx.restore();
 }
 
-function classic(ctx,caption,high){
+function classic(ctx,caption,high,progress){
        const fontSize=ctx.canvas.width*.038;
        const lineHeight=fontSize*1.35;
        const maxWidth=ctx.canvas.width*.88;
@@ -138,8 +149,15 @@ function classic(ctx,caption,high){
          if(ctx.measureText(candidate).width>maxWidth&&line){lines.push(line);line=word;}else line=candidate;
        }
        if(line)lines.push(line);
-       const visibleLines=lines.slice(0,3);
-       if(lines.length>3)visibleLines[2]=visibleLines[2].replace(/[.!?…]*$/,'')+'…';
+       let start=0;
+       if(lines.length>3){
+         let remaining=wordIndex(words,progress);
+         for(let i=0;i<lines.length;i++){
+           remaining-=lines[i].split(' ').length;
+           if(remaining<0){start=i-i%3;break;}
+         }
+       }
+       const visibleLines=lines.slice(start,start+3);
        const boxHeight=visibleLines.length*lineHeight+fontSize*1.15;
        const boxY=high?ctx.canvas.height*.1:ctx.canvas.height-boxHeight-ctx.canvas.height*.055;
        ctx.fillStyle='rgba(0,0,0,.76)';

@@ -88,7 +88,7 @@ export function titleCard(ctx,scene,t){
 // Only create props for explicit stage directions. Dialogue is never a trigger.
 export function stageDirections(scene){
  if(scene.props?.length)return scene;
- const t=scene.text.toLowerCase().replace(/^(blue|red|green|yellow|purple)\s*:.*$/,'').replace(/["“][^"”]*["”]/g,'');
+ const t=(scene.direction||scene.text).toLowerCase().replace(/^(blue|red|green|yellow|purple)\s*:.*$/,'').replace(/["“][^"”]*["”]/g,'');
  const props=[];
  for(const [pattern,type,x,z,color] of [
    [/\bopen(?:s|ed|ing)? (?:the |a )?(?:treasure )?chest\b/,'Chest',.45,1,'#955a39'],

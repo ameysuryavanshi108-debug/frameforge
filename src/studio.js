@@ -5,9 +5,15 @@ export const presets=['Classic','Varsity','Explorer','Street','Racer','Formal','
 export const defaults={music:'Off',effects:false,volume:45,
  cast:ids.map((_,i)=>({outfit:'Classic',hair:'#382a20',skin:['#c98f68','#e0ad83','#d4a17b','#ad6f52','#edbe91'][i],voice:voices[i%2]}))};
 
+export function speakerIndex(scene){
+ const named=(scene.direction||scene.beats)&&/^(blue|red|green|yellow|purple)\s*:/i.exec(scene.text)?.[1].toLowerCase();
+ return scene.speaker==='friend'?1:ids.includes(scene.speaker)?ids.indexOf(scene.speaker):
+   named?['blue','red','green','yellow','purple'].indexOf(named):-1;
+}
+
 export function voiceLine(scene,tracks,expression,studio){
- const speaker=tracks.findIndex(track=>track.some(c=>c.action==='talk'));
- const role=scene.speaker==='lead'?0:scene.speaker==='friend'?1:speaker;
+ const explicit=speakerIndex(scene);
+ const role=explicit>=0?explicit:tracks.findIndex(track=>track.some(c=>c.action==='talk'));
  const style=studio.delivery||'Natural';
  const voice=scene.neural||studio.cast[role]?.voice||studio.narrator||(style==='Classic'?voices[0]:voices[1]);
  const tone=scene.tone||expression;
@@ -27,7 +33,7 @@ export function direct(plans,sequences,scenes){
    snapshot(0);
    const events=seq.tracks.flat().sort((a,b)=>a.start-b.start);
    for(const e of events){
-     const isBall=e.ball||sceneBall(scenes[i].text,e.action);
+     const isBall=e.ball||sceneBall(scenes[i].direction||scenes[i].text,e.action);
      if(e.action==='hold'&&!isBall){food.add(e.n);snapshot(e.start);}
      if(e.action==='eat'){food.delete(e.n);snapshot(e.start);}
      if(isBall||e.action==='catch'){

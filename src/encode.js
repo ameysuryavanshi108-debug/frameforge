@@ -1,3 +1,4 @@
+import {shotOptions} from './stage.js';
 import {composite} from './finish.js';
 import {schedule} from './studio.js';
 import {Output,BufferTarget,CanvasSource,AudioSample,AudioSampleSource,Mp4OutputFormat,WebMOutputFormat,canEncodeAudio,canEncodeVideo} from 'mediabunny';
@@ -26,7 +27,7 @@ export async function encode({shorts=false,finish,levels,timeline,sound,notes=[]
      render(index,time,time-(ends[index-1]||0),dt,width,height);
      if(source.width!==width||source.height!==height)throw new Error('3D render size changed. Retry export.');
      ctx.drawImage(source,0,0);
-     composite(ctx,timeline[index],time-(ends[index-1]||0),time,index,timeline.length,shorts,captions,finish,levels);
+     composite(ctx,timeline[index],time-(ends[index-1]||0),time,index,timeline.length,shorts,captions,shotOptions(timeline[index],finish),levels);
      progress(28+Math.floor(68*time/duration),'Rendering scene '+(index+1)+' of '+ends.length);
   };
   try{

@@ -2,9 +2,11 @@ import {extraLocations} from './locations.js';
 // Compile once per edit. Runtime sampling never searches the script or simulates earlier frames.
 export const ids=['lead','other','extra0','extra1','extra2'];
 export const names=['Blue','Red','Green','Yellow','Purple'];
-export const actions=['idle','carry','drop','sit','stand','walk','run','approach','wave','point','nod','shake','jump','clap','talk','look','turn','hold','eat','kick','pass','dribble','shoot','bounce','catch','appear-behind'];
+export const actions=['idle','bow','cheer','shrug','dance','duck','carry','drop','sit','stand','walk','run','approach','wave','point','nod','shake','jump','clap','talk','look','turn','hold','eat','kick','pass','dribble','shoot','bounce','catch','appear-behind'];
 export const sports=new Set(['kick','pass','dribble','shoot','bounce','catch']);
 const words={
+ bow:'bow bows bowed bowing',cheer:'cheer cheers cheered cheering celebrate celebrates celebrated',
+ shrug:'shrug shrugs shrugged shrugging',dance:'dance dances danced dancing',duck:'duck ducks ducked ducking crouch crouches crouched crouching',
  carry:'carryball',drop:'drop drops dropping dropped release released',sit:'sit sat sitting sits',stand:'standup',
  walk:'walk walks walked walking step steps stepped stepping went stroll strolled strolls strolling',
  run:'run runs running ran sprint sprints sprinted sprinting chase chases chased chasing fled escaped',
@@ -90,7 +92,7 @@ export function parse(text,duration=4){
 
 export function resolveActions(item,parsed){
  const forced=item.action&&item.action!=='auto';
- const primary=item.actorOverride||(item.speaker==='friend'?'other':item.speaker==='lead'?'lead':null);
+ const primary=item.actorOverride||(item.speaker==='friend'?'other':ids.includes(item.speaker)?item.speaker:null);
  const events=forced?[{action:item.action,actor:primary||(item.action==='other-turn'?'other':item.action==='lead-turn'?'lead':parsed[0].actor),target:parsed[0].target,start:0,end:item.duration}]:parsed;
  const out=events.map(e=>{
    const actor=item.actorOverride&&e.actor===events[0].actor?item.actorOverride:
@@ -129,7 +131,12 @@ export function compile(plans,events){
      if(clip.target)participants.add(clip.target);
      else if(['approach','pass','look','point','appear-behind'].includes(clip.action))participants.add(defaultTarget(clip.actor));
    }
-   const start=same?previous:formation(plan.location,[...new Set([...participants,...ids])]);
+   const base=same?previous:formation(plan.location,[...new Set([...participants,...ids])]);
+   const anchor=anchors[plan.location]||anchors.road;
+   const start=base.map((pos,n)=>{
+     const mark=plan.marks?.[ids[n]];
+     return mark?{...pos,x:anchor[0]+mark.x,z:anchor[1]+mark.z}:pos;
+   });
    const end=start.slice();
    const [cx,cz]=anchors[plan.location]||anchors.road;
    const visible=ids.map((id,n)=>participants.has(id)||(plan.extras>0&&n<2+plan.extras)||
@@ -205,7 +212,11 @@ export function poseRig(rig,state,time,index,ground,receiving=0){
  const wave=Math.cos((phase-(run?.185:.29))*Math.PI*2),breath=Math.sin(time*2.35+index*1.6);
  const jump=action==='jump'?Math.sin(Math.PI*clamp((u-.16)/.68)):0;
  const seated=action==='sit'?ease(u*2):action==='stand'?1-ease(u*2):0;
- const crouch=seated*.44+(action==='jump'?Math.sin(Math.PI*u)**2*(1-jump)*.38:0);
+ const groove=action==='dance'?w*Math.sin(2*Math.PI*(time*1.15+index*.21)):0;
+ const bow=action==='bow'?Math.sin(u*Math.PI)**2:0;
+ const shrug=action==='shrug'?w*Math.sin(u*Math.PI):0;
+ const cheer=action==='cheer'?w:0;
+ const crouch=.5*(action==='duck'?w:0)+.09*groove*groove+seated*.44+(action==='jump'?Math.sin(Math.PI*u)**2*(1-jump)*.38:0);
  const scale=rig.group.scale.x;
  const bob=gait*((run?.13:.055)*wave*wave-.07);
  rig.group.position.set(x,ground+scale*(bob+jump*.94-crouch),z);
@@ -214,6 +225,11 @@ export function poseRig(rig,state,time,index,ground,receiving=0){
  rig.headGroup.rotation.set(breath*.018+(action==='nod'?w*.28*Math.sin(4*Math.PI*u):0),
    Math.sin(time*.78+index)*.055+(action==='shake'?w*.42*Math.sin(5*Math.PI*u):0),.018*breath);
  // The eyes and head lead a turn. The chest follows and settles as the feet plant.
+ rig.spine.rotation.x+=bow*.88;
+ rig.spine.rotation.z+=groove*.24+shrug*.055;
+ rig.spine.rotation.y+=groove*.22;
+ rig.headGroup.rotation.x+=bow*.22-cheer*.14;
+ rig.headGroup.rotation.z-=shrug*.19+groove*.10;
  const delta=e?e.to.yaw-e.from.yaw:0;
  const turn=Math.atan2(Math.sin(delta),Math.cos(delta));
  const lead=Math.sin(Math.PI*clamp(u/Math.min(.45,.42/((e?.end-e?.start)||1))));
@@ -243,6 +259,9 @@ export function poseRig(rig,state,time,index,ground,receiving=0){
    leg.wrist.rotation.x=-thigh-knee+gait*.32*Math.sin(Math.PI*lift);
    let shoulder=side*Math.cos((phase-.02)*Math.PI*2)*gait*(run?.88:.48)-jump*2.45;
    let spread=side*(.045+jump*.33),elbow=-.09-gait*(run?1.04:.22);
+   spread+=side*(cheer*(2.44+.22*Math.sin(6*Math.PI*u))+shrug*.62+Math.abs(groove)*.57);
+   elbow-=shrug*1.42+cheer*.26+Math.abs(groove)*.76;
+   shoulder+=groove*side*.86-shrug*.28;
    if(action==='wave'&&side===1){shoulder-=.38*w;spread+=w*(2.48+.33*Math.sin(6*Math.PI*u));elbow-=w*.49;}
    if(action==='point'&&side===1){shoulder-=w*1.54;spread-=w*.22;}
    if(action==='talk'){shoulder-=w*(.48+side*.32*pulse);elbow-=w*(.8+.24*Math.cos(4*Math.PI*u));spread+=side*.19*w;}

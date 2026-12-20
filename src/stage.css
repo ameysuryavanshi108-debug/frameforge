@@ -1,0 +1,9 @@
+.stage9{background:linear-gradient(135deg,#1e2040,#101927);border-color:#525886}
+.stage9 summary{color:#dcdcff;font-size:14px}
+.stage9 .span9{grid-column:1/-1}
+.stage9 fieldset{grid-template-columns:repeat(2,minmax(0,1fr))}
+.stage9 nav button{min-width:62px}
+.stage9 :is(input,select,button){min-height:41px}
+.floor9{position:relative;margin:12px 0;height:185px;overflow:hidden;cursor:crosshair;touch-action:manipulation;border:1px solid #445473;border-radius:12px;background:linear-gradient(#61779530 1px,transparent 1px),linear-gradient(90deg,#61779530 1px,transparent 1px),#0d1423;background-size:6.25% 8.333%}
+.floor9 span{position:absolute;transform:translate(-50%,-50%);background:#314467;color:white;border-radius:14px;padding:4px 6px;font-size:11px;pointer-events:none}
+.floor9 .chosen9{background:#9aefdc;color:#0b1e2c;box-shadow:0 0 0 4px #9aefdc30;z-index:1}
