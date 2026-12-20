@@ -213,6 +213,16 @@ export function poseRig(rig,state,time,index,ground,receiving=0){
  rig.spine.rotation.set(gait*(run?.22:.065)+crouch*.8+breath*.008,-wave*gait*.11,wave*gait*.045);
  rig.headGroup.rotation.set(breath*.018+(action==='nod'?w*.28*Math.sin(4*Math.PI*u):0),
    Math.sin(time*.78+index)*.055+(action==='shake'?w*.42*Math.sin(5*Math.PI*u):0),.018*breath);
+ // The eyes and head lead a turn. The chest follows and settles as the feet plant.
+ const delta=e?e.to.yaw-e.from.yaw:0;
+ const turn=Math.atan2(Math.sin(delta),Math.cos(delta));
+ const lead=Math.sin(Math.PI*clamp(u/Math.min(.45,.42/((e?.end-e?.start)||1))));
+ const stress=action==='talk'?w*Math.sin((u*3.5+index*.18)*Math.PI):0;
+ rig.headGroup.rotation.y+=.14*turn*lead;
+ rig.spine.rotation.y+=.065*turn*lead+stress*.07;
+ rig.spine.rotation.z-=.038*turn*lead*gait;
+ rig.headGroup.rotation.x+=.075*stress-.032*gait*wave;
+ rig.headGroup.rotation.z-=.052*stress;
  const pulse=Math.sin(2*Math.PI*u);
  for(const side of [-1,1]){
    const leg=side<0?rig.leftLeg:rig.rightLeg,arm=side<0?rig.leftArm:rig.rightArm;
@@ -250,6 +260,10 @@ export function poseRig(rig,state,time,index,ground,receiving=0){
    }
    const reach=Math.max(receiving,action==='catch'?w:0);
    shoulder-=1.12*reach;elbow-=.38*reach;spread-=side*.38*reach;
+   const follow=Math.sin(phase*2*Math.PI-.65)*side*gait;
+   elbow+=follow*(run?.19:.11);
+   arm.wrist.rotation.z=side*(action==='wave'&&side===1?w*.36*Math.sin(6*Math.PI*u-.6):stress*.18);
+   arm.wrist.rotation.x=follow*.15;
    arm.rotation.set(shoulder,0,spread,'XZY');arm.elbow.rotation.x=elbow;
  }
 }

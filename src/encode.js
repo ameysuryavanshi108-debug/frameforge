@@ -1,9 +1,9 @@
-import {titleCard} from './director.js';
+import {composite} from './finish.js';
 import {schedule} from './studio.js';
 import {Output,BufferTarget,CanvasSource,AudioSample,AudioSampleSource,Mp4OutputFormat,WebMOutputFormat,canEncodeAudio,canEncodeVideo} from 'mediabunny';
 
 // The animation, captions and audio all use seconds from the same timeline.
-export async function encode({shorts=false,timeline,sound,notes=[],source,render,progress,signal,format,captions,short,fps,container,ctx:reserved}){
+export async function encode({shorts=false,finish,levels,timeline,sound,notes=[],source,render,progress,signal,format,captions,short,fps,container,ctx:reserved}){
   signal.throwIfAborted();
   const outputCanvas=document.createElement('canvas');
   const long=Math.round(short*16/9/2)*2;
@@ -26,28 +26,7 @@ export async function encode({shorts=false,timeline,sound,notes=[],source,render
      render(index,time,time-(ends[index-1]||0),dt,width,height);
      if(source.width!==width||source.height!==height)throw new Error('3D render size changed. Retry export.');
      ctx.drawImage(source,0,0);
-     const caption=timeline[index].captionOverride??timeline[index].text;
-     if(shorts)titleCard(ctx,timeline[index],(time-(ends[index-1]||0))/timeline[index].duration);
-     else if(captions&&caption){
-       const fontSize=Math.max(15,Math.round(outputCanvas.width*.038));
-       const lineHeight=fontSize*1.35;
-       const maxWidth=outputCanvas.width*.88;
-       ctx.font='600 '+fontSize+'px Arial, sans-serif';
-       const words=caption.split(/\s+/);const lines=[];let line='';
-       for(const word of words){
-         const candidate=line?line+' '+word:word;
-         if(ctx.measureText(candidate).width>maxWidth&&line){lines.push(line);line=word;}else line=candidate;
-       }
-       if(line)lines.push(line);
-       const visibleLines=lines.slice(0,3);
-       if(lines.length>3)visibleLines[2]=visibleLines[2].replace(/[.!?…]*$/,'')+'…';
-       const boxHeight=visibleLines.length*lineHeight+fontSize*1.15;
-       const boxY=outputCanvas.height-boxHeight-outputCanvas.height*.055;
-       ctx.fillStyle='rgba(0,0,0,.76)';
-       ctx.fillRect(outputCanvas.width*.045,boxY,outputCanvas.width*.91,boxHeight);
-       ctx.fillStyle='#ffffff';ctx.textAlign='center';ctx.textBaseline='middle';
-       visibleLines.forEach((text,index)=>ctx.fillText(text,outputCanvas.width/2,boxY+fontSize*.62+index*lineHeight,maxWidth));
-     }
+     composite(ctx,timeline[index],time-(ends[index-1]||0),time,index,timeline.length,shorts,captions,finish,levels);
      progress(28+Math.floor(68*time/duration),'Rendering scene '+(index+1)+' of '+ends.length);
   };
   try{
@@ -74,6 +53,11 @@ export async function encode({shorts=false,timeline,sound,notes=[],source,render
     }
     const channels=audio?.numberOfChannels;
     const choices=[['mp4','avc','aac'],['webm','vp8','opus'],['webm','vp9','opus']];
+    // Some Chromium builds support MP4 recording only as VP9/Opus.
+    // Mux those codecs offline so a slow GPU cannot skip animation frames.
+    if(container==='mp4'&&!globalThis.MediaRecorder?.isTypeSupported?.('video/mp4;codecs=avc1.42E01E'+(audio?',mp4a.40.2':''))){
+      choices.push(['mp4','vp9','opus']);
+    }
     for(const [extension,v,a] of choices){
       if(container!=='auto'&&extension!==container)continue;
       signal.throwIfAborted();
@@ -108,13 +92,15 @@ export async function encode({shorts=false,timeline,sound,notes=[],source,render
             }
           }
           if(performance.now()-lastYield>24){
-            await new Promise(resolve=>setTimeout(resolve,0));lastYield=performance.now();
+            if(globalThis.scheduler?.yield)await globalThis.scheduler.yield();
+            else await new Promise(resolve=>setTimeout(resolve,0));
+            lastYield=performance.now();
           }
         }
         signal.throwIfAborted();
         progress(98,'Finishing video');
         await output.finalize();
-        return {blob:new Blob([target.buffer],{type:'video/'+extension}),extension,width,height,fps};
+        return {blob:new Blob([target.buffer],{type:'video/'+extension}),extension,width,height,fps,codec:v};
       }catch(error){
         cancel();signal.throwIfAborted();
         if(container!=='auto'||index>0)throw error;
@@ -161,14 +147,18 @@ async function record({outputCanvas,audio,reserved,draw,fps,container,duration,s
       draw(0,1/fps);recorder.start(1000);
       const clock=()=>context?context.currentTime:performance.now()/1000;
       const start=clock();node?.start(start);
-      let last=0;
+      let last=0,rendered=1;
       const tick=()=>{
         try{
           const t=clock()-start;
           if(t>=duration){
+            if(duration>=1&&rendered<duration*fps*.5){
+              reject(new Error('Real-time capture dropped too many frames. Choose Auto format or lower the resolution.'));
+              return;
+            }
             finishing=true;progress(98,'Finishing video');recorder.stop();return;
           }
-          if(t-last>=1/fps-.002){draw(t,Math.min(.1,t-last));last=t;}
+          if(t-last>=1/fps-.002){draw(t,Math.min(.1,t-last));last=t;rendered++;}
           frame=requestAnimationFrame(tick);
         }catch(error){reject(error);}
       };

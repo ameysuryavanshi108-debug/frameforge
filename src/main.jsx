@@ -1,3 +1,5 @@
+import {Finish} from './Finish.jsx';
+import {composite} from './finish.js';
 import {Send,exportInfo} from './Send.jsx';
 
 import React, {useEffect, useMemo, useRef, useState} from 'react';
@@ -10,7 +12,7 @@ import {WandSparkles, Film, Mic2, Captions, Download, Play, Pause, Plus, Trash2,
 import './style.css';
 import './v7.css';
 import {Projects,Tools7,Wardrobe} from './Tools7.jsx';
-import {stageDirections,aiPlan,applyPlan,suggest,sampleKeys,titleCard} from './director.js';
+import {stageDirections,aiPlan,applyPlan,suggest,sampleKeys} from './director.js';
 import {worldLayer} from './world.js';
 import {anchors} from './motion.js';
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -160,6 +162,8 @@ function App({initial,replace}){
  const canvasRef=useRef(null), viewportRef=useRef(null), timerRef=useRef(null), activeRef=useRef(0), playingRef=useRef(false);
  const mobile=/Android|iPhone|iPad/i.test(navigator.userAgent);
  const [previewEnabled,setPreviewEnabled]=useState(true),[graphicsError,setGraphicsError]=useState('');
+ const visual=useRef(null);
+ visual.current=useMemo(()=>({finish:studio.finish,captions,voice}),[studio.finish,captions,voice]);
  const current=scenes[active]||scenes[0];
  const timelineScenesRef=useRef(scenes);timelineScenesRef.current=scenes;
  const analysis=useMemo(()=>analyzeScenes(scenes),[scenes]);
@@ -558,7 +562,7 @@ function App({initial,replace}){
    const switchSet=setSwitcher(scene,[ground,...scene.children.slice(townStart).filter(obj=>!movingProps.has(obj))]);
    // The paused preview is a still image, not a full-speed background WebGL loop.
    // Coalesce viewport changes and avoid reallocating unchanged drawing buffers.
-   let lastSeek=-1;
+   let lastSeek=-1,lastVisual=null;
    const showWorld=worldLayer(scene);
    let frame,resizePending=true,idleDirty=true,previewVisible=true,contextLost=false;
    let lastIdleFrame=-Infinity,lastSceneObject=null,lastPlanObject=null,lastSceneIndex=-1,lastFrameWasPlaying=false;
@@ -614,13 +618,13 @@ function App({initial,replace}){
      if(contextLost)return;
      const isPlaying=playingRef.current,idx=activeRef.current;
      const activeScene=timelineScenesRef.current[idx],plan=storyPlanRef.current[idx]||fallbackPlan;
-     const sceneChanged=lastSeek!==seekRef.current||activeScene!==lastSceneObject||plan!==lastPlanObject||idx!==lastSceneIndex||lastFrameWasPlaying;
+     const sceneChanged=lastVisual!==visual.current||lastSeek!==seekRef.current||activeScene!==lastSceneObject||plan!==lastPlanObject||idx!==lastSceneIndex||lastFrameWasPlaying;
      if(!isPlaying){
        if(!previewVisible||document.hidden||(!idleDirty&&!sceneChanged))return;
        if(now-lastIdleFrame<100)return;
        lastIdleFrame=now;
      }
-     lastSeek=seekRef.current;idleDirty=false;
+     lastVisual=visual.current;lastSeek=seekRef.current;idleDirty=false;
      lastSceneObject=activeScene;lastPlanObject=plan;lastSceneIndex=idx;
      if(sample){
        const {width,height}=sample;
@@ -637,8 +641,8 @@ function App({initial,replace}){
          const frameMs=now-lastTick;
          slow=frameMs>44?slow+1:0;
          fast=frameMs<26?fast+1:0;
-         if(slow>=8||fast>=90){
-           const next=THREE.MathUtils.clamp(previewScale+(slow>=8?-.2:.2),.6,1);
+         if(slow>=5||fast>=90){
+           const next=THREE.MathUtils.clamp(previewScale+(slow>=5?-.2:.2),.6,1);
            if(next!==previewScale){previewScale=next;resizePending=true;}
            slow=fast=0;
          }
@@ -656,8 +660,15 @@ function App({initial,replace}){
      cinema.update(light,plan.location,bulbMat);
      const sequence=sceneActionsRef.current[idx];
      if(!sequence){showWorld([]);cast.forEach(c=>c.group.visible=false);shadows.forEach(m=>m.visible=false);meals.forEach(m=>m.visible=false);ball.visible=false;cinema.frame(camera,controls.target,light);renderer.render(scene,camera);return;}
-     const states=sampleCast(sequence,local);
+
      const fraction=Math.min(1,local/activeScene.duration);
+     const style=activeScene?.cameraOverride||cameraStyle;
+     const ground=({sports:.22,road:.221,cafe:.221,shop:.21,park:.17,interior:.21,classroom:.21})[plan.location]??.01;
+     const anchor=anchors[plan.location]||anchors.road;
+     showWorld(activeScene.props,anchor,ground,fraction);
+     let action='idle',cut=idx!==previousIndex||!isPlaying||sample?.time===0;
+     if(!shorts){
+     const states=sampleCast(sequence,local);
      for(let i=0;i<states.length;i++){
        const lane=activeScene.keys?.[names[i]];
        if(!lane?.length)continue;
@@ -665,20 +676,17 @@ function App({initial,replace}){
        const a=states[i];states[i]={...a,x:a.x+x,z:a.z+z,yaw:a.yaw+turn*Math.PI/180};
      }
      const cue=sequence.cues.findLast(c=>c.at<=local)||sequence.cues[0];
-     const ground=({sports:.22,road:.221,cafe:.221,shop:.21,park:.17,interior:.21,classroom:.21})[plan.location]??.01;
-     const anchor=anchors[plan.location]||anchors.road;
-     showWorld(activeScene.props,anchor,ground,fraction);
      const basket=plan.ballType==='basketball';
      for(const part of hoopParts)part.visible=basket;
      const playing=states.filter(s=>s.e&&!['idle','receive'].includes(s.e.action));
      const propEvent=playing.find(s=>sports.has(s.e.action))?.e;
      const focus=propEvent||playing.find(s=>s.e.action==='talk')?.e||playing[0]?.e||states.find(s=>s.e)?.e;
-     const actor=focus?.n??0,action=focus?.action||'idle';
+     const actor=focus?.n??0;action=focus?.action||'idle';
      const interactive=activeScene.props?.filter(p=>p.trigger>=0&&['Gate','Chest','Beacon','Crystal'].includes(p.type))||[];
      const prop=interactive.find(p=>fraction>=p.trigger-.17&&fraction<=p.trigger+.32);
      const path=propEvent?ballPath(states,propEvent,ground,basket):null;
      const expression=sceneExpressionsRef.current[idx]||'neutral';
-     const cut=previousLocation!==plan.location||idx<previousIndex||!isPlaying||sample?.time===0||(!sample&&local<.04&&idx===0);
+     cut=previousLocation!==plan.location||idx<previousIndex||!isPlaying||sample?.time===0||(!sample&&local<.04&&idx===0);
      if(cut||previousIndex!==idx){released=null;accumulator=0;}
      previousLocation=plan.location;previousIndex=idx;
      cast.forEach((c,i)=>{
@@ -830,7 +838,6 @@ function App({initial,replace}){
      }
      const xs=points.map(p=>p.x),zs=points.map(p=>p.z);
      const left=Math.min(...xs),right=Math.max(...xs),near=Math.max(...zs),far=Math.min(...zs);
-     const style=activeScene?.cameraOverride||cameraStyle;
      const wide=style==='wide'?1.35:style==='close'?.83:1;
      const zoom=Math.max(7.8*wide,(right-left+3.25)/(.79*camera.aspect)*Math.max(1,wide));
      const mid=(left+right)/2;
@@ -864,19 +871,29 @@ function App({initial,replace}){
          desiredTarget.y+=.44*travel;
        }
      }
-     if(shorts){
+     }else{
+       previousIndex=idx;
        for(const c of cast)c.group.visible=false;
        for(const m of [...meals,...shadows,...hoopParts,ball])m.visible=false;
        const drift=(idx%2?-1:1)*(fraction-.5);
        desiredTarget.set(anchor[0],ground+2.8,anchor[1]-5);
        desiredPos.set(anchor[0]+drift*4,ground+3.3+fraction*.55,anchor[1]+(style==='wide'?10:style==='close'?4:7)-fraction*2);
-       const layer=overlay.current;
+     }
+     const {finish,captions:showCaptions,voice:voiced}=visual.current;
+     const travel=THREE.MathUtils.smootherstep(fraction,0,1);
+     if(finish?.motion==='Rise')desiredPos.y+=travel*2.4;
+     if(finish?.motion==='Push in')desiredPos.lerp(desiredTarget,travel*.14);
+     if(finish?.motion==='Arc'){
+       const angle=(travel-.5)*.42,dx=desiredPos.x-desiredTarget.x,dz=desiredPos.z-desiredTarget.z;
+       desiredPos.x=desiredTarget.x+dx*Math.cos(angle)+dz*Math.sin(angle);
+       desiredPos.z=desiredTarget.z+dz*Math.cos(angle)-dx*Math.sin(angle);
+     }
+     const layer=overlay.current;
        if(!sample&&layer){
          const w=renderer.domElement.width,h=renderer.domElement.height;
          if(layer.width!==w||layer.height!==h){layer.width=w;layer.height=h;}
-         const ctx=layer.getContext('2d');ctx.clearRect(0,0,w,h);titleCard(ctx,activeScene,fraction);
+         const ctx=layer.getContext('2d');ctx.clearRect(0,0,w,h);composite(ctx,activeScene,local,elapsed,idx,timelineScenesRef.current.length,shorts,showCaptions,finish,voiced?voiceEnvelopeRef.current:null);
        }
-     }
      const [pan,lift,dolly]=sampleKeys(activeScene.keys?.Camera,fraction);
      desiredPos.x+=pan;desiredPos.y=Math.max(ground+.65,desiredPos.y+lift);
      desiredPos.z+=dolly;
@@ -899,7 +916,7 @@ function App({initial,replace}){
  if(voice&&!audioUrl&&!studio.quickPreview&&!generated)return;
  const snapshot=generated?.scenes||scenes;
  const url=generated?.url||audioUrl;
- const notes=score(studio,generated?analyzeScenes(snapshot).actions:analysis.actions,snapshot);
+ const notes=score(studio,generated?analyzeScenes(snapshot).actions:analysis.actions,snapshot,voice?voiceEnvelopeRef.current:null);
  if(notes.length&&window.AudioContext){musicRef.current=new AudioContext();musicRef.current.resume().catch(()=>{});}
  const epoch=previewEpochRef.current;const ends=[];let duration=0;for(const item of snapshot){duration+=Number(item.duration);ends.push(duration);}const audio=voice&&url?new Audio(url):null;voiceAudioRef.current=audio;let previous=-1;let start=performance.now();playingRef.current=true;setPlaying(true);setStatus('Preview playing');try{if(audio)await audio.play();}catch(e){if(epoch===previewEpochRef.current){stop();setStatus('Tap Play again to start audio. '+e.message);}return;}if(epoch!==previewEpochRef.current||!playingRef.current){audio?.pause();return;}start=performance.now();if(musicRef.current)schedule(musicRef.current,notes,musicRef.current.currentTime);const tick=()=>{if(epoch!==previewEpochRef.current||!playingRef.current)return;const t=audio&&!audio.ended?audio.currentTime:(performance.now()-start)/1000;if(t>=duration){stop();setStatus('Preview complete');return;}const index=ends.findIndex(end=>t<end);if(index<0){stop();return;}masterTimeRef.current=t-(ends[index-1]||0);if(index!==previous){previous=index;activeRef.current=index;setActive(index);if(voice&&!audio)speak(snapshot[index].text);}timerRef.current=setTimeout(tick,16);};tick();};
  const [exportResolution,setExportResolution]=useState(mobile?480:1080),[exportFps,setExportFps]=useState(()=>typeof VideoEncoder==='function'&&typeof AudioEncoder==='function'?60:(mobile?24:30)),[exportFormat,setExportFormat]=useState('auto'),[exporting,setExporting]=useState(false),[exportProgress,setExportProgress]=useState(0);
@@ -949,13 +966,13 @@ function App({initial,replace}){
        watch(message);
        if(percent!==lastPercent){lastPercent=percent;setExportProgress(percent);setStatus(message);}
      };
-     const file=await Promise.race([encode({shorts,timeline,sound,notes:score(studio,data.actions,timeline),source,render,progress,signal:job.signal,
+     const file=await Promise.race([encode({shorts,finish:studio.finish,levels:sound?voiceEnvelopeRef.current:null,timeline,sound,notes:score(studio,data.actions,timeline,sound?voiceEnvelopeRef.current:null),source,render,progress,signal:job.signal,
        format,captions,short:exportResolution,fps:exportFps,container:exportFormat,ctx}),aborted]);
      job.signal.throwIfAborted();
      if(!file.blob.size)throw new Error('The encoder returned an empty video.');
      const url=URL.createObjectURL(file.blob),name='frameforge-video.'+file.extension;
      setDownload({url,name,blob:file.blob,info:exportInfo(timeline,shorts||captions)});setExportProgress(100);
-     setStatus('Video ready · '+file.width+'×'+file.height+' · '+(file.fps?file.fps+' FPS':'Real-time recording')+' · '+file.extension.toUpperCase()+'. Tap Save last video if the download did not start.');
+     setStatus('Video ready · '+file.width+'×'+file.height+' · '+(file.fps?file.fps+' FPS':'Real-time recording')+' · '+file.extension.toUpperCase()+(file.extension==='mp4'&&file.codec==='vp9'?(sound||studio.music!=='Off'?' (VP9/Opus fallback)':' (VP9 fallback)'):'')+'. Tap Save last video if the download did not start.');
      const a=document.createElement('a');a.href=url;a.download=name;document.body.appendChild(a);a.click();a.remove();
    }catch(error){
      if(!job.signal.aborted)job.abort(error);
@@ -1027,7 +1044,7 @@ function App({initial,replace}){
  };
  const voices=typeof speechSynthesis!=='undefined'?speechSynthesis.getVoices():[];
  return <div className="app">
-  <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">V7.1</span></div><div className="top-actions"><span className="saved"><span className="dot"/> {storageError?'Storage full':'Local autosave'}</span><button className="icon-btn" title="Settings" onClick={()=>{const panel=document.querySelector('.studio6');panel.open=true;panel.scrollIntoView({block:'center'});}}><Settings2 size={18}/></button><span className="avatar">F</span></div></header>
+  <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">V8.0</span></div><div className="top-actions"><span className="saved"><span className="dot"/> {storageError?'Storage full':'Local autosave'}</span><button className="icon-btn" title="Settings" onClick={()=>{const panel=document.querySelector('.studio6');panel.open=true;panel.scrollIntoView({block:'center'});}}><Settings2 size={18}/></button><span className="avatar">F</span></div></header>
   <main className="shell">
    <aside className="sidebar"><div className="side-label">WORKSPACE</div><button className="side-item active"><Film size={17}/> Video studio</button><button className="side-item" onClick={blank}><RotateCcw size={17}/> New project</button><div className="side-bottom"><div className="free-card"><Sparkles size={17}/><b>Free studio</b><p>Create story videos with tools already in your browser.</p><span>NO API KEY REQUIRED</span></div><div className="profile"><div className="avatar">F</div><div><b>My workspace</b><small>Local project</small></div><ChevronDown size={16}/></div></div></aside>
    <section className="content"><div className="page-head"><div><div className="eyebrow">FRAMEFORGE / DIRECTOR WORKSPACE</div><h1>Story studio</h1><p>Direct five characters, time each beat and mix the soundtrack.</p></div><div className="head-actions"><button className="btn secondary" onClick={blank}><Plus size={16}/> New</button><button className="btn primary" onClick={rebuild}><WandSparkles size={16}/> Generate scenes</button></div></div>
@@ -1044,7 +1061,7 @@ function App({initial,replace}){
        {scenes.length===0?<div className="empty">Your scenes will appear here after you generate them.</div>:<div className="scene-list">{scenes.map((s,i)=><div className={`scene-row ${active===i?'selected':''}`} key={s.id} onClick={()=>selectScene(i)}><div className="scene-thumb" style={{background:`linear-gradient(145deg,${s.color}66,#151a2a)`}}><span>{String(i+1).padStart(2,'0')}</span><div className="mini-avatar"/></div><div className="scene-info"><b>{s.title}</b><input value={s.text} onChange={e=>editScene(s.id,{text:e.target.value})} onClick={e=>e.stopPropagation()}/><div className="scene-edit-grid"><label>ACTION<select value={s.action||"auto"} onChange={e=>editScene(s.id,{action:e.target.value})} onClick={e=>e.stopPropagation()}><option value="auto">Auto detect</option>{[...actions,'lead-turn','other-turn'].map(action=><option key={action} value={action}>{action}</option>)}</select></label><label>FACE<select value={s.expression||"auto"} onChange={e=>editScene(s.id,{expression:e.target.value})} onClick={e=>e.stopPropagation()}><option value="auto">Auto face</option><option value="neutral">Neutral</option><option value="happy">Happy</option><option value="sad">Sad</option><option value="scared">Scared</option><option value="surprised">Surprised</option><option value="angry">Angry</option></select></label><label>ROLE<select value={s.speaker||"narrator"} onChange={e=>editScene(s.id,{speaker:e.target.value})} onClick={e=>e.stopPropagation()}><option value="narrator">Narrator</option><option value="lead">Lead</option><option value="friend">Friend</option></select></label><label className="scene-duration">SEC<input type="number" min="2" max="15" value={s.duration} onChange={e=>editScene(s.id,{duration:Math.max(2,Math.min(15,Number(e.target.value)||2))})} onClick={e=>e.stopPropagation()}/></label></div></div><div className="scene-row-actions"><button className="tiny-icon" title="Move scene up" disabled={i===0} onClick={e=>{e.stopPropagation();changeScenes(old=>{const next=[...old];[next[i-1],next[i]]=[next[i],next[i-1]];return next;},{timingChanged:true,nextActive:i-1})}}><ChevronUp size={14}/></button><button className="tiny-icon" title="Move scene down" disabled={i===scenes.length-1} onClick={e=>{e.stopPropagation();changeScenes(old=>{const next=[...old];[next[i],next[i+1]]=[next[i+1],next[i]];return next;},{timingChanged:true,nextActive:i+1})}}><ChevronDown size={14}/></button><button className="tiny-icon" title="Delete scene" onClick={e=>{e.stopPropagation();changeScenes(old=>old.filter(x=>x.id!==s.id),{timingChanged:true,nextActive:Math.max(0,Math.min(active,scenes.length-2))})}}><Trash2 size={14}/></button></div></div>)}</div>}
       </div>
      </div>
-     <div className="right-col"><div className="panel preview-panel"><div className="panel-head"><div className="panel-title"><span className="step">3</span><div><b>Video preview</b><small>{previewEnabled?'Live scene preview':'Editor mode'}</small></div></div><div className="preview-selects"><button type="button" className="text-btn" disabled={exporting} onClick={()=>{if(exportLock.current)return;if(playingRef.current)stop();setGraphicsError('');setPreviewEnabled(v=>!v);setStatus(previewEnabled?'3D paused · scene editing is available':'Starting the 3D preview…');}}>{previewEnabled?'Pause 3D':'Enable 3D'}</button><select aria-label="Camera framing" value={cameraStyle} disabled={exporting} onChange={e=>setCameraStyle(e.target.value)}><option value="cinematic">Cinematic</option><option value="wide">Wide shot</option><option value="close">Close-up</option></select><select aria-label="Environment lighting" value={environment} disabled={exporting} onChange={e=>setEnvironment(e.target.value)}><option value="day">Day</option><option value="sunset">Sunset</option><option value="night">Night</option></select><select aria-label="Video format" value={format} disabled={exporting||shorts} onChange={e=>setFormat(e.target.value)}><option>9:16</option><option>16:9</option><option>1:1</option></select></div></div>{previewEnabled?<div className="preview-stage" style={{aspectRatio:`${ratio[0]}/${ratio[1]}`}}><div ref={viewportRef} className="town-viewport"/>{graphicsError&&<div role="status" style={{position:'absolute',inset:0,zIndex:2,display:'grid',alignContent:'center',padding:16,background:'#111521',color:'#dce0f3',textAlign:'center',fontSize:12}}>{graphicsError}</div>}{shorts&&current&&<canvas className="short7" ref={overlay}/>}{!shorts&&!graphicsError&&captions&&current&&<div className="town-caption">{current.captionOverride??current.text}</div>}<div className="preview-overlay"><span className="live-dot"/> PREVIEW</div>{!graphicsError&&<button className="play-float" aria-label={generatingVoice?'Preparing narration':playing?'Pause preview':'Play preview'} disabled={generatingVoice||exporting} onClick={play}>{generatingVoice?'…':playing?<Pause size={19}/>:<Play size={19} fill="currentColor"/>}</button>}</div>:<div className="empty">3D rendering paused. You can edit scenes and generate narration. Enable 3D before playing or exporting.</div>}<div className="timeline"><div className="timeline-top"><span>SCENE {String(active+1).padStart(2,'0')} / {String(scenes.length).padStart(2,'0')}</span><span>{Number(current?.duration||0).toFixed(2)}s · {current?.action&&current.action!=='auto'?current.action:'auto action'}</span></div><div className="track">{scenes.map((s,i)=><button key={s.id} title={`${s.title} · ${s.duration}s · ${s.action||"auto"}`} onClick={()=>selectScene(i)} className={i===active?'active':''} style={{flex:s.duration,background:i===active?'#7785ff':s.color}}/>)}</div><section className="edit6">
+     <div className="right-col"><div className="panel preview-panel"><div className="panel-head"><div className="panel-title"><span className="step">3</span><div><b>Video preview</b><small>{previewEnabled?'Live scene preview':'Editor mode'}</small></div></div><div className="preview-selects"><button type="button" className="text-btn" disabled={exporting} onClick={()=>{if(exportLock.current)return;if(playingRef.current)stop();setGraphicsError('');setPreviewEnabled(v=>!v);setStatus(previewEnabled?'3D paused · scene editing is available':'Starting the 3D preview…');}}>{previewEnabled?'Pause 3D':'Enable 3D'}</button><select aria-label="Camera framing" value={cameraStyle} disabled={exporting} onChange={e=>setCameraStyle(e.target.value)}><option value="cinematic">Cinematic</option><option value="wide">Wide shot</option><option value="close">Close-up</option></select><select aria-label="Environment lighting" value={environment} disabled={exporting} onChange={e=>setEnvironment(e.target.value)}><option value="day">Day</option><option value="sunset">Sunset</option><option value="night">Night</option></select><select aria-label="Video format" value={format} disabled={exporting||shorts} onChange={e=>setFormat(e.target.value)}><option>9:16</option><option>16:9</option><option>1:1</option></select></div></div>{previewEnabled?<div className="preview-stage" style={{aspectRatio:`${ratio[0]}/${ratio[1]}`}}><div ref={viewportRef} className="town-viewport"/>{graphicsError&&<div role="status" style={{position:'absolute',inset:0,zIndex:2,display:'grid',alignContent:'center',padding:16,background:'#111521',color:'#dce0f3',textAlign:'center',fontSize:12}}>{graphicsError}</div>}{current&&<canvas className="short7" ref={overlay} aria-label={current.captionOverride??current.text}/>}<div className="preview-overlay"><span className="live-dot"/> PREVIEW</div>{!graphicsError&&<button className="play-float" aria-label={generatingVoice?'Preparing narration':playing?'Pause preview':'Play preview'} disabled={generatingVoice||exporting} onClick={play}>{generatingVoice?'…':playing?<Pause size={19}/>:<Play size={19} fill="currentColor"/>}</button>}</div>:<div className="empty">3D rendering paused. You can edit scenes and generate narration. Enable 3D before playing or exporting.</div>}<div className="timeline"><div className="timeline-top"><span>SCENE {String(active+1).padStart(2,'0')} / {String(scenes.length).padStart(2,'0')}</span><span>{Number(current?.duration||0).toFixed(2)}s · {current?.action&&current.action!=='auto'?current.action:'auto action'}</span></div><div className="track">{scenes.map((s,i)=><button key={s.id} title={`${s.title} · ${s.duration}s · ${s.action||"auto"}`} onClick={()=>selectScene(i)} className={i===active?'active':''} style={{flex:s.duration,background:i===active?'#7785ff':s.color}}/>)}</div><section className="edit6">
   <div className="tools6">
    <button disabled={locked||!past.length} onClick={()=>historyStep(true)}>Undo</button>
    <button disabled={locked||!future.length} onClick={()=>historyStep(false)}>Redo</button>
@@ -1058,6 +1075,7 @@ function App({initial,replace}){
    <button className="text-btn" disabled={locked} onClick={()=>editScene(current.id,{cuts:undefined})}>Reset timing</button></details>}
   <small>Drag to inspect a pose. Split divides the words at the nearest estimated time.</small></>}
  </section>
+ {current&&<Finish options={studio.finish} locked={locked} shorts={shorts} change={finish=>setStudio({...studio,finish})} cues={exportInfo(scenes,true).cues}/>}
  {current&&<Tools7 location={analysis.plan[active]?.location} scene={current} locked={locked} edit={patch=>editScene(current.id,patch)} all={patch=>changeScenes(old=>old.map(s=>({...s,...patch})))} scrub={scrub} seek={seek} shorts={shorts} toggle={()=>{if(!shorts){previousFormat.current=format;setFormat('9:16');}else setFormat(previousFormat.current);setShorts(!shorts);}}/>}
  <details className="studio6"><summary>Cast & soundtrack</summary>
  <fieldset disabled={locked}>
@@ -1100,7 +1118,7 @@ function App({initial,replace}){
  </div><div className="timeline-help">Use “while” for simultaneous actions and “then” for a sequence. Write “Red: Hello!” on its own line to assign dialogue. Set Partner and Parallel action to add a second performer. Target selects who receives a pass or gesture.</div></div><div className="render-settings"><div className="setting-row"><div className="setting-icon"><Mic2 size={16}/></div><div className="setting-copy"><b>Narration</b><small>Use generated narration or uploaded audio in the exported video</small></div><label className="switch"><input type="checkbox" checked={voice} disabled={exporting} onChange={e=>setVoice(e.target.checked)}/><span/></label></div><div className="setting-row"><div className="setting-icon"><Captions size={16}/></div><div className="setting-copy"><b>Subtitles</b><small>On-screen script captions</small></div><label className="switch"><input type="checkbox" checked={captions} disabled={exporting} onChange={e=>setCaptions(e.target.checked)}/><span/></label></div><div className="v7">
  <b>Voice delivery</b>
  <fieldset disabled={locked}>
- <label>Style<select aria-label="Narration style" value={studio.delivery||'Natural'} onChange={e=>adjustVoice({delivery:e.target.value})}><option>Natural</option><option>Storyteller</option><option>Classic</option></select></label>
+ <label>Style<select aria-label="Narration style" value={studio.delivery||'Natural'} onChange={e=>adjustVoice({delivery:e.target.value})}><option>Natural</option><option>Expressive</option><option>Storyteller</option><option>Classic</option></select></label>
  <label>Narrator<select aria-label="Narrator voice" value={studio.narrator||''} onChange={e=>adjustVoice({narrator:e.target.value})}><option value="">Auto</option><option value="af_heart">Heart</option><option value="af_bella">Bella</option></select></label>
  {studio.delivery!=='Classic'&&<label>Pace · {Number(studio.tempo||1).toFixed(2)}×<input type="range" aria-label="Narration pace" min=".9" max="1.1" step=".01" value={studio.tempo||1} onChange={e=>adjustVoice({tempo:+e.target.value})}/></label>}
  <label>Quick preview<input type="checkbox" checked={!!studio.quickPreview} onChange={e=>setStudio({...studio,quickPreview:e.target.checked})}/></label>

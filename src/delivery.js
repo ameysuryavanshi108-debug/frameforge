@@ -8,8 +8,12 @@ export function phrases(text,delivery={},speed=1){
  const clean=raw.replace(/\s+/g,' ').replace(/\.{3,}/g,'…').replace(/!{2,}/g,'!').replace(/\?{2,}/g,'?')
    .replace(/\b([1-9]|1[0-2])\s*([ap])\.?m\.?\b/gi,(_,n,p)=>n+' '+p.toUpperCase()+' M');
  // Leave ordinary clauses together so the voice can phrase the whole thought.
+ const expressive=delivery.style==='Expressive';
+ // Keep short clauses intact and give long contrasts their own delivery.
+ const script=expressive?clean.replace(/([,])\s+(?=(?:but|yet|until|then|instead)\b)/gi,'$1\n')
+   .replace(/([!?]["”]?)\s+(?=[A-Z])/g,'$1\n'):clean;
  const parts=[];
- for(const phrase of clean.split(/(?<=…|;|—)\s+/u)){
+ for(const phrase of script.split(/\n|(?<=…|;|—)\s+/u)){
    let line='';
    for(const word of phrase.split(' ')){
      if(line.length+word.length>220||line.length>120&&/[,!?]$/.test(line)){
@@ -26,11 +30,22 @@ export function phrases(text,delivery={},speed=1){
    const suspense=/…["”']?$/.test(line);
    const length=line.split(' ').length;
    const story=delivery.style==='Storyteller';
-   const pace=1+(speed-1)*.66+(length<=3?-.045:length>14?.025:0)
+   let pace=1+(speed-1)*.66+(length<=3?-.045:length>14?.025:0)
      +(question?-.024:excited?.022:0)-(story?.048:.012)-(suspense?.055:0);
    let pause=suspense?490:!last?165:question?310:excited?225:/[,;—]$/.test(line)?145:265;
    if(last&&delivery.change)pause+=65;
    if(story)pause+=75;
+   if(expressive){
+     const tone=delivery.tone;
+     const quiet=tone==='sad'||tone==='calm';
+     const urgent=tone==='angry'||tone==='scared';
+     const turn=/^(but|yet|until|instead)\b/i.test(line);
+     pace+=(turn?-.045:0)+(quiet?-.025:urgent?.027:0);
+     pace+=last&&length>4?-.021:!last&&!suspense?.014:0;
+     pause+=quiet?90:urgent&&!suspense?-45:question?60:0;
+     if(suspense)pause+=100;
+     if(!last&&/,$/.test(line))pause=quiet?215:130;
+   }
    if(!/[.!?,;:…—]["”']?$/.test(line))line+=last?'.':',';
    return {text:line,speed:clamp(pace*(delivery.tempo||1),.78,1.19),pause:Math.round(pause*rate/1000)};
  });

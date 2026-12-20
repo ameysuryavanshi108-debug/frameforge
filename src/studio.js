@@ -12,7 +12,7 @@ export function voiceLine(scene,tracks,expression,studio){
  const voice=scene.neural||studio.cast[role]?.voice||studio.narrator||(style==='Classic'?voices[0]:voices[1]);
  const tone=scene.tone||expression;
  const speed=({happy:1.08,angry:1.14,sad:.84,scared:1.12,surprised:1.07,calm:.9})[tone]||1;
- return {...scene,synthesis:{voice,speed},delivery:{style,tempo:studio.tempo||1}};
+ return {...scene,synthesis:{voice,speed},delivery:{style,tone,tempo:studio.tempo||1}};
 }
 
 // Compile prop state once. Each shot can be sampled independently, including after seeking.
@@ -68,7 +68,7 @@ export function heightAfterDrop(time,basket){
 }
 
 // Shared score for the Web Audio preview and offline export.
-export function score(studio,sequences,scenes){
+export function score(studio,sequences,scenes,levels){
 
  const notes=[];
  const add=(at,hz,length,gain,end=hz,type='sine')=>notes.push({at,hz,length,gain:gain*studio.volume/100,end,type});
@@ -87,8 +87,16 @@ export function score(studio,sequences,scenes){
    const beat=studio.music==='Chase'?.28:studio.music==='Glow'?.52:.8;
    for(let i=0;i*beat<duration;i++){
      const hz=theme[i%theme.length];
-     add(i*beat,hz,beat*1.65,.085);
-     if(i%4===0)add(i*beat,hz/2,beat*3.8,.067);
+     // Look ahead one syllable and hold across very short gaps in speech.
+     let mix=1;
+     if(studio.finish?.duck && levels){
+       const frame=Math.round(i*beat*50);
+       for(let k=Math.max(0,frame-9);k<Math.min(levels.length,frame+Math.ceil(beat*50)+5);k++){
+         if(levels[k]>.014){mix=.32;break}
+       }
+     }
+     add(i*beat,hz,beat*1.65,.085*mix);
+     if(i%4===0)add(i*beat,hz/2,beat*3.8,.067*mix);
    }
  }
  if(studio.effects)for(const seq of sequences)for(const e of seq.tracks.flat()){
