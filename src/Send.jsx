@@ -1,5 +1,5 @@
 import React, { useState, useRef, useEffect } from "react";
-const target = "https://clippilot.ameysuryavanshi108.workers.dev";
+import {target,transferGate,transferPayload,timeout} from "./transfer.js";
 export function exportInfo(timeline, burned) {
   let time = 0;
   const cues = timeline
@@ -26,6 +26,7 @@ export function Send({ download }) {
     cleanup = useRef(null);
   useEffect(() => () => cleanup.current?.(), []);
   function send() {
+    if(cleanup.current)return;
     const nonce = crypto.randomUUID();
     const win = window.open(target + "/#frameforge=" + nonce, "_blank");
     if (!win)
@@ -34,38 +35,26 @@ export function Send({ download }) {
       );
     W(true);
     S("Opening ClipPilot…");
-    let sent = false;
+    const gate=transferGate(win,nonce);
+    let sent=false;
     const finish = (msg) => {
       cleanup.current?.();
-      W(false);
+      W(false);I(false);
       S(msg);
     };
     function receive(e) {
-      if (e.origin !== target || e.source !== win || e.data?.nonce !== nonce)
-        return;
-      if (e.data.type === "cp-ready" && !sent) {
-        sent = true;
+      const action=gate(e);
+      if(action==="send"){
+        sent=true;
         try {
-          win.postMessage(
-            {
-              type: "ff-video",
-              nonce,
-              video: new File([download.blob], download.name, {
-                type: download.name.endsWith(".mp4")
-                  ? "video/mp4"
-                  : "video/webm",
-              }),
-              info: include ? download.info : null,
-            },
-            target,
-          );
+          win.postMessage(transferPayload(download,nonce,include),target);
           S("Waiting for ClipPilot…");
         } catch {
           finish("Transfer failed. Use file import instead.");
         }
-      } else if (sent && e.data.type === "cp-received")
+      } else if (action==="received")
         finish("Received in ClipPilot. Review and save the draft there.");
-      else if (e.data.type === "cp-error")
+      else if (action==="failed")
         finish("Transfer failed. Use file import instead.");
     }
     window.addEventListener("message", receive);
@@ -74,9 +63,13 @@ export function Send({ download }) {
         finish(
           "No reply. Save the video and use ClipPilot’s FrameForge import.",
         ),
-      45000,
+      timeout,
     );
+    const closed=setInterval(()=>{
+      if(win.closed)finish(sent?"Tab closed before confirmation. Check ClipPilot.":"Transfer cancelled.");
+    },1000);
     cleanup.current = () => {
+      clearInterval(closed);
       clearTimeout(timer);
       window.removeEventListener("message", receive);
       cleanup.current = null;
@@ -94,6 +87,7 @@ export function Send({ download }) {
         />
         Include scene text and subtitle timings
       </label>
+      <small>{include?"Shares this video, title, caption text and timings.":"Shares only this video, including any visible captions and audio."}</small>
       <button
         className="btn secondary"
         type="button"

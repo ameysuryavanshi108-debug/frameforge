@@ -5,3 +5,7 @@
 .export-review .btn,.btn.preview-start{justify-content:center;min-height:44px;text-decoration:none;text-align:center}
 .btn.preview-start{width:calc(100% - 34px);margin:14px 17px 0}
 .preview-feedback{display:block;margin:6px 17px 0;text-align:center}
+.discard132{display:grid;gap:8px;grid-template-columns:repeat(2,minmax(0,1fr))}
+.discard132 small{grid-column:1/-1}
+.discard132 button:last-child,.privacy132 button:last-child:not(:first-child){color:#ffc4bb;border-color:#90575d}
+.privacy132 button{min-height:44px}

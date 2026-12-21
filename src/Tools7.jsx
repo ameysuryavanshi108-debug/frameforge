@@ -3,21 +3,21 @@ import {objects} from './world.js';
 import {keyed,sampleKeys} from './director.js';
 import {names} from './motion.js';
 
-const prefix='frameforge-story-';
-export function Projects({snapshot,locked,change,newStory}){
+import {storyPrefix as prefix} from './privacy.js';
+export function Projects({store,temporary,snapshot,locked,change,newStory}){
  const [name,setName]=useState(''),[chosen,choose]=useState('');
- const [items,list]=useState(()=>{try{return Object.keys(localStorage).filter(k=>k.startsWith(prefix)).map(k=>k.slice(prefix.length)).sort()}catch{return []}});
+ const [items,list]=useState(()=>{try{return store.names()}catch{return []}});
  const [message,notify]=useState('');
  function save(label){
    if(!label||locked)return;
    try{
-     localStorage.setItem(prefix+label,JSON.stringify(snapshot));
+     store.setItem(prefix+label,JSON.stringify(snapshot));
      list([...new Set([...items,label])].sort());choose(label);setName('');notify('Saved '+label);
    }catch{notify('Could not save. Check device storage.');}
  }
  function open(){
    try{
-     const data=JSON.parse(localStorage.getItem(prefix+chosen));
+     const data=JSON.parse(store.getItem(prefix+chosen));
      if(!data||!Array.isArray(data.scenes))throw Error();
      change(data);notify('Opened '+chosen);
    }catch{notify('Unable to open this story.');}
@@ -29,9 +29,9 @@ export function Projects({snapshot,locked,change,newStory}){
  <label>Saved stories<select value={chosen} onChange={e=>choose(e.target.value)}><option value="">Choose story</option>{items.map(k=><option key={k}>{k}</option>)}</select></label>
  <button disabled={!chosen} onClick={open}>Open</button>
  <button disabled={!chosen} onClick={()=>confirm('Replace “'+chosen+'” with this edit?')&&save(chosen)}>Update saved copy</button>
- <button disabled={!chosen} onClick={()=>{if(confirm('Delete saved copy “'+chosen+'”?')){localStorage.removeItem(prefix+chosen);list(items.filter(k=>k!==chosen));choose('');notify('Saved copy removed');}}}>Delete copy</button>
+ <button disabled={!chosen} onClick={()=>{if(confirm('Delete saved copy “'+chosen+'”?')){store.removeItem(prefix+chosen);list(items.filter(k=>k!==chosen));choose('');notify('Saved copy removed');}}}>Delete copy</button>
  <button onClick={newStory}>Blank story</button>
- </fieldset><small role="status">{message}</small><p>Saved copies stay in this browser. The working draft autosaves separately. Reattach uploaded audio or regenerate narration when reopening.</p></details>;
+ </fieldset><small role="status">{message}</small><p>{temporary?'Copies last only until reload or exit.':'Saved copies stay in this browser. The working draft autosaves separately.'} Reattach uploaded audio or regenerate narration when reopening.</p></details>;
 }
 function Choices({label,value,options,onChange}){
  return <label>{label}<select aria-label={label} value={value} onChange={e=>onChange(e.target.value)}>{options.map(k=><option key={k}>{k}</option>)}</select></label>;
@@ -39,10 +39,10 @@ function Choices({label,value,options,onChange}){
 function Slider({label,value,min,max,step=.1,update}){
  return <label>{label} · {Number(value.toFixed(2))}<input aria-label={label} type="range" min={min} max={max} step={step} value={value} onChange={e=>update(+e.target.value)}/></label>;
 }
-export function Tools7({location,scene,locked,edit,all,scrub,seek,shorts,toggle}){
- const [sets,saveSets]=useState(()=>{try{return JSON.parse(localStorage.getItem('ff-sets-7')||'[]')}catch{return []}});
+export function Tools7({store,location,scene,locked,edit,all,scrub,seek,shorts,toggle}){
+ const [sets,saveSets]=useState(()=>{try{return JSON.parse(store.getItem('ff-sets-7')||'[]')}catch{return []}});
  const [setName,nameSet]=useState('');
- const storeSets=next=>{try{localStorage.setItem('ff-sets-7',JSON.stringify(next));saveSets(next);nameSet('');}catch{alert('Set could not be saved. Check browser storage.');}};
+ const storeSets=next=>{try{store.setItem('ff-sets-7',JSON.stringify(next));saveSets(next);nameSet('');}catch{alert('Set could not be saved. Check browser storage.');}};
  const [tab,setTab]=useState('World'),[selected,select]=useState(0),[track,setTrack]=useState('Camera'),[kind,pick]=useState('Cottage');
  useEffect(()=>select(0),[scene.id]);
  const props=scene.props||[],index=Math.min(selected,props.length-1),prop=props[index];
@@ -92,10 +92,10 @@ export function Tools7({location,scene,locked,edit,all,scrub,seek,shorts,toggle}
  </div>;
 }
 
-export function Wardrobe({profile,apply,locked}){
+export function Wardrobe({store,profile,apply,locked}){
  const [name,setName]=useState('');
- const [looks,setLooks]=useState(()=>{try{return JSON.parse(localStorage.getItem('ff-looks-7')||'[]')}catch{return []}});
- const save=next=>{try{localStorage.setItem('ff-looks-7',JSON.stringify(next));setLooks(next);setName('');}catch{alert('Could not save this look. Check browser storage.');}};
+ const [looks,setLooks]=useState(()=>{try{return JSON.parse(store.getItem('ff-looks-7')||'[]')}catch{return []}});
+ const save=next=>{try{store.setItem('ff-looks-7',JSON.stringify(next));setLooks(next);setName('');}catch{alert('Could not save this look. Check browser storage.');}};
  return <fieldset disabled={locked}>
   <label>Look name<input aria-label="Look name" value={name} maxLength={30} onChange={e=>setName(e.target.value)}/></label>
   <button disabled={!name.trim()||looks.some(a=>a.name===name.trim())} onClick={()=>save([...looks,{name:name.trim(),profile}])}>Save look</button>

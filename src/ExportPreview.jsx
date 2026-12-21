@@ -2,9 +2,10 @@ import React,{useEffect,useRef,useState} from 'react';
 import {Download,Play,Pause} from 'lucide-react';
 import './preview.css';
 
-export function ExportPreview({file,player,stopLive,busy}){
+export function ExportPreview({file,player,stopLive,busy,discard}){
  const panel=useRef(null);
  const [playing,setPlaying]=useState(false);
+ const [confirming,ask]=useState(false);
  const [error,setError]=useState('');
  const format=file.name.split('.').pop().toUpperCase();
  useEffect(()=>{
@@ -36,6 +37,11 @@ export function ExportPreview({file,player,stopLive,busy}){
    <a className="btn primary" href={file.url} download={file.name} onClick={()=>player.current?.pause()}>
     <Download size={16}/>Download {format}
    </a>
+   {confirming?<div className="discard132" role="group" aria-label="Confirm removal">
+     <small>Remove this video from FrameForge? Scenes, downloads and transfers stay intact.</small>
+     <button type="button" className="btn secondary" onClick={()=>ask(false)}>Keep video</button>
+     <button type="button" className="btn secondary" disabled={busy} onClick={discard}>Confirm discard</button>
+   </div>:<button type="button" className="btn secondary" disabled={busy} onClick={()=>ask(true)}>Discard render</button>}
    <small>Render again to include new edits. Download before leaving this page.</small>
  </section>;
 }

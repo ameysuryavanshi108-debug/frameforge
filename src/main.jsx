@@ -1,3 +1,5 @@
+import {Privacy} from './Privacy.jsx';
+import {workspace,revisionKey,draftKey} from './privacy.js';
 import {ExportPreview} from './ExportPreview.jsx';
 import {batchTown} from './batch.js';
 import {actionMood,react} from './acting.js';
@@ -62,12 +64,12 @@ function splitScript(s) {
   }
   return chunks.map((text,i)=>({id:crypto.randomUUID(),...dialogue(text), duration:Math.max(3,Math.min(7,Math.ceil(text.split(/\s+/).length/3.1))), color:palette[i%palette.length], title:`Scene ${i+1}`, action:'auto', expression:'auto', speaker:'narrator'}));
 }
-function App({initial,replace}){
+function App({initial,replace,temporary,store,reset}){
  const [directing,setDirecting]=useState(false);
  const [directorNote,note]=useState('');
  const overlay=useRef(null);
  const directorJob=useRef(null);
- const [savedProject]=useState(()=>{if(initial)return initial;try{const raw=localStorage.getItem('frameforge-project-v1');return raw?JSON.parse(raw):null;}catch{return null;}});
+ const [savedProject]=useState(()=>{if(initial)return initial;try{const raw=store.getItem(draftKey);return raw?JSON.parse(raw):null;}catch{return null;}});
  const previousFormat=useRef(savedProject?.previousFormat||"9:16");
  const [shorts,setShorts]=useState(savedProject?.shorts||false);
  const [studio,setStudio]=useState(()=>savedProject?.studio||defaults);
@@ -109,7 +111,8 @@ function App({initial,replace}){
  const [storageError,setStorageError]=useState(false);
  // Debounce whole-project saves during typing; flush when leaving/backgrounding.
  useEffect(()=>{
-  const save=()=>{try{localStorage.setItem('frameforge-project-v1',JSON.stringify(snapshot));setStorageError(false);}catch{setStorageError(true);}};
+  if(temporary)return;
+  const save=()=>{try{store.setItem(draftKey,JSON.stringify(snapshot));setStorageError(false);}catch{setStorageError(true);}};
   const timer=setTimeout(save,300);
   const onVisibility=()=>{if(document.hidden)save();};
   window.addEventListener('pagehide',save);document.addEventListener('visibilitychange',onVisibility);
@@ -175,7 +178,7 @@ function App({initial,replace}){
  const [download,setDownload]=useState(null);
  const player=useRef(null);
  useEffect(()=>()=>{if(download)URL.revokeObjectURL(download.url);},[download]);
- useEffect(()=>()=>jobRef.current?.abort(),[]);
+ useEffect(()=>()=>{jobRef.current?.abort();directorJob.current?.abort();stop();},[]);
  const cancelJob=()=>jobRef.current?.abort(new Error('Cancelled. You can retry.'));
  const generateAINarration=async(parent)=>{
    if(generatingVoice||!scenes.length||(!parent&&jobRef.current))return null;
@@ -1064,11 +1067,12 @@ function App({initial,replace}){
  };
  const voices=typeof speechSynthesis!=='undefined'?speechSynthesis.getVoices():[];
  return <div className="app">
-  <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">V13.1</span></div><div className="top-actions"><span className="saved"><span className="dot"/> {storageError?'Storage full':'Local autosave'}</span><button className="icon-btn" title="Settings" onClick={()=>{const panel=document.querySelector('.studio6');panel.open=true;panel.scrollIntoView({block:'center'});}}><Settings2 size={18}/></button><span className="avatar">F</span></div></header>
+  <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">V13.2</span></div><div className="top-actions"><span className="saved"><span className="dot"/> {temporary?'Temporary':storageError?'Save failed':'Local autosave'}</span><button className="icon-btn" title="Settings" onClick={()=>{const panel=document.querySelector('.studio6');panel.open=true;panel.scrollIntoView({block:'center'});}}><Settings2 size={18}/></button><span className="avatar">F</span></div></header>
   <main className="shell">
    <aside className="sidebar"><div className="side-label">WORKSPACE</div><button className="side-item active"><Film size={17}/> Video studio</button><button className="side-item" onClick={blank}><RotateCcw size={17}/> New project</button><div className="side-bottom"><div className="free-card"><Sparkles size={17}/><b>Free studio</b><p>Create story videos with tools already in your browser.</p><span>NO API KEY REQUIRED</span></div><div className="profile"><div className="avatar">F</div><div><b>My workspace</b><small>Local project</small></div><ChevronDown size={16}/></div></div></aside>
    <section className="content"><div className="page-head"><div><div className="eyebrow">FRAMEFORGE / DIRECTOR WORKSPACE</div><h1>Story studio</h1><p>Write dialogue, review continuity and direct the cast.</p></div><div className="head-actions"><button className="btn secondary" onClick={blank}><Plus size={16}/> New</button><button className="btn primary" onClick={rebuild}><WandSparkles size={16}/> Generate scenes</button></div></div>
-    <Projects snapshot={snapshot} locked={locked} change={openStory} newStory={blank}/>
+    <Privacy temporary={temporary} store={store} locked={locked} snapshot={snapshot} reset={reset}/>
+    <Projects store={store} temporary={temporary} snapshot={snapshot} locked={locked} change={openStory} newStory={blank}/>
     <div className="director7">
      <button disabled={locked||!scenes.length} onClick={()=>directStory(false)}>Direct scenes</button>
      <button disabled={locked||!scenes.length} onClick={()=>directStory(true)}>On-device AI</button>
@@ -1102,7 +1106,7 @@ function App({initial,replace}){
  {current&&<ShotDesk direct={directShots} names={analysis.cast||names} scene={current} visible={analysis.actions[active].visible} locked={locked} edit={patch=>editScene(current.id,patch)} scrub={scrub} seek={seek} shorts={shorts}/>}
  {current&&<Stage key={current.id} scene={current} sequence={analysis.actions[active]} seed={beatsFrom(analysis.events[active],current.duration)} edit={patch=>editScene(current.id,patch)} locked={locked} shorts={shorts} still={previewEnabled&&!graphicsError?framePNG:null} seek={seek}/>}
  {current&&<Finish options={studio.finish} locked={locked} shorts={shorts} change={finish=>setStudio({...studio,finish})} cues={exportInfo(scenes,true).cues}/>}
- {current&&<Tools7 location={analysis.plan[active]?.location} scene={current} locked={locked} edit={patch=>editScene(current.id,patch)} all={patch=>changeScenes(old=>old.map(s=>({...s,...patch})))} scrub={scrub} seek={seek} shorts={shorts} toggle={()=>{if(!shorts){previousFormat.current=format;setFormat('9:16');}else setFormat(previousFormat.current);setShorts(!shorts);}}/>}
+ {current&&<Tools7 store={store} location={analysis.plan[active]?.location} scene={current} locked={locked} edit={patch=>editScene(current.id,patch)} all={patch=>changeScenes(old=>old.map(s=>({...s,...patch})))} scrub={scrub} seek={seek} shorts={shorts} toggle={()=>{if(!shorts){previousFormat.current=format;setFormat('9:16');}else setFormat(previousFormat.current);setShorts(!shorts);}}/>}
  <details className="studio6"><summary>Cast & soundtrack</summary>
  <fieldset disabled={locked}>
  <label>Character<select value={member} onChange={e=>setMember(+e.target.value)}>{names.map((name,i)=><option key={name} value={i}>{name}</option>)}</select></label>
@@ -1117,7 +1121,7 @@ function App({initial,replace}){
  <label>Action sounds<input type="checkbox" checked={studio.effects} onChange={e=>setStudio({...studio,effects:e.target.checked})}/></label>
  <label>Mix · {studio.volume}%<input type="range" value={studio.volume} onChange={e=>setStudio({...studio,volume:+e.target.value})}/></label>
  </fieldset>
- <div className="v7"><Wardrobe locked={locked} profile={{...profile,shirt:profile.shirt||[leadColor,friendColor,'#48a56b','#e4b34d','#9165c8'][member],style:profile.style||styles[member],eyes:profile.eyes||'#171717',accessory:profile.accessory||'None',accent:profile.accent||'#ffc755'}} apply={customize}/></div>
+ <div className="v7"><Wardrobe store={store} locked={locked} profile={{...profile,shirt:profile.shirt||[leadColor,friendColor,'#48a56b','#e4b34d','#9165c8'][member],style:profile.style||styles[member],eyes:profile.eyes||'#171717',accessory:profile.accessory||'None',accent:profile.accent||'#ffc755'}} apply={customize}/></div>
  <small>Music and action sounds play in preview and export. The narration file contains voice only.</small></details>
  {current&&<details className="studio6 sets61"><summary>Backgrounds · {locations.find(([id])=>id===analysis.plan[active]?.location)?.[1]||analysis.plan[active]?.location}</summary>
  <fieldset disabled={locked}>{locations.map(([id,title])=><button key={id} className={'set61 '+id} aria-pressed={current.locationOverride===id} onClick={()=>editScene(current.id,{locationOverride:id})}>{title}</button>)}</fieldset>
@@ -1150,8 +1154,8 @@ function App({initial,replace}){
  <label>Quick preview<input type="checkbox" checked={!!studio.quickPreview} onChange={e=>setStudio({...studio,quickPreview:e.target.checked})}/></label>
  </fieldset><p>{audioTrack instanceof File?'Uploaded audio is active. Remove it to use neural voices.':studio.quickPreview?'Uses the browser voice until narration is generated.':'First play prepares the same neural audio used in export. Cast and scene voice choices take priority.'}</p></div>
  {studio.quickPreview&&<div className="voice-select"><label>BROWSER PREVIEW VOICE</label><select value={voiceName} onChange={e=>setVoiceName(e.target.value)}><option>Default voice</option>{voices.map(v=><option key={v.name}>{v.name}</option>)}</select><label>SPEED</label><select value={rate} onChange={e=>setRate(Number(e.target.value))}><option value="0.8">0.8×</option><option value="1">1×</option><option value="1.15">1.15×</option><option value="1.3">1.3×</option></select></div>}<div className="studio-controls"><div className="outfit-row"><label>LEAD OUTFIT</label><select value={leadColor} disabled={exporting} onChange={e=>{setLeadColor(e.target.value);setStudio({...studio,cast:studio.cast.map((c,i)=>i===0?{...c,shirt:null}:c)})}}><option value="#2878d0">Blue</option><option value="#6d55c7">Purple</option><option value="#29976d">Green</option><option value="#d07835">Orange</option><option value="#333b4c">Black</option></select><label>FRIEND</label><select value={friendColor} disabled={exporting} onChange={e=>{setFriendColor(e.target.value);setStudio({...studio,cast:studio.cast.map((c,i)=>i===1?{...c,shirt:null}:c)})}}><option value="#bd4e56">Red</option><option value="#2878d0">Blue</option><option value="#6d55c7">Purple</option><option value="#29976d">Green</option><option value="#333b4c">Black</option></select></div><div className="audio-row"><label>VOICEOVER / MUSIC TRACK</label><button className="btn secondary" type="button" disabled={costumes!==studio.cast||exporting||generatingVoice||!scenes.length} onClick={()=>generateAINarration()}><Mic2 size={15}/>{generatingVoice?'Generating AI voice…':'Generate AI narration'}</button><input type="file" disabled={exporting||generatingVoice} accept="audio/*" onChange={e=>{const file=e.target.files?.[0];if(file){voiceEnvelopeRef.current=null;if(audioUrl)URL.revokeObjectURL(audioUrl);setAudioTrack(file);setAudioUrl(URL.createObjectURL(file));setStatus('Audio track ready for export')}}}/>{audioUrl&&audioTrack&&<div style={{display:'grid',gap:8,margin:'8px 0'}}><audio controls preload="metadata" src={audioUrl} style={{width:'100%'}}/><a className="btn secondary" href={audioUrl} download={audioTrack instanceof File?audioTrack.name:'frameforge-narration.wav'}>{audioTrack instanceof File?'Download original audio':'Download Narration (.wav)'}</a><small>Original audio before video encoding. Test with the preview stopped.</small></div>}{audioTrack&&<div className="audio-file"><span>{audioTrack.name}</span><button className="text-btn" disabled={exporting||generatingVoice} onClick={()=>{clearAudio();setStatus('Uploaded audio removed')}}>Remove</button></div>}<small>Uploaded audio is mixed into exports when supported. Audio files are session-only.</small></div></div></div><Presets short={exportResolution} fps={exportFps} seconds={total} locked={locked} apply={(s,r)=>{setExportResolution(s);setExportFps(r);setExportFormat('auto')}}/><div style={{display:"flex",gap:8,flexWrap:"wrap",margin:"12px 0"}}><label>Resolution <select disabled={exporting} value={exportResolution} onChange={e=>setExportResolution(Number(e.target.value))}>{[480,720,1080,1440].map(size=><option key={size} value={size}>{size}p</option>)}</select></label><label>FPS <select disabled={exporting} value={exportFps} onChange={e=>setExportFps(Number(e.target.value))}>{[24,30,60,90,100].map(rate=><option key={rate} value={rate}>{rate}</option>)}</select></label><label>Format <select disabled={exporting} value={exportFormat} onChange={e=>setExportFormat(e.target.value)}><option value="auto">Auto</option><option value="mp4">MP4</option><option value="webm">WebM</option></select></label></div>{(exportFps>=60||exportResolution>=1080)&&<div style={{fontSize:12,lineHeight:1.5,color:'#bbc4dc',margin:'8px 17px'}}>Higher resolution and FPS take longer to render. For faster exports, try 720p at 30 FPS.</div>}{exporting&&<div><div style={{fontSize:12,marginBottom:5}}>Keep this tab visible until the video is ready.</div><progress max="100" value={exportProgress}/><span> {exportProgress}% </span></div>}{(exporting||generatingVoice)&&<button className="btn secondary" onClick={cancelJob}>Cancel</button>}<button className="btn export" disabled={costumes!==studio.cast||exporting||generatingVoice||!scenes.length||!previewEnabled||!!graphicsError} onClick={exportVideo}><Film size={17}/> {exporting?'Rendering…':'Render & preview'} <span>MP4 / WEBM</span></button><small className="preview-feedback">Check the finished video before downloading.</small>
- {download&&!exporting&&<ExportPreview key={download.url} file={download} player={player} busy={generatingVoice}
- stopLive={()=>{if(playingRef.current){stop();setStatus('Live preview stopped');}}}/>}{download&&!exporting&&<Send key={download.url} download={download}/>}<div className="status" role="status" style={{fontSize:12}}><span className="dot"/> {status}</div></div></div>
+ {download&&!exporting&&<ExportPreview key={download.url} file={download} player={player} discard={()=>{player.current?.pause();setDownload(null);setStatus('Render discarded. Scenes are still available.');}} busy={generatingVoice}
+ stopLive={()=>{if(playingRef.current){stop();setStatus('Live preview stopped');}}}/>}{download&&!exporting&&<Send key={'send-'+download.url} download={download}/>}<div className="status" role="status" style={{fontSize:12}}><span className="dot"/> {status}</div></div></div>
     </div>
     <div className="notice"><Sparkles size={16}/><div><b>Free-first workflow</b><p>Camera shots now vary by scene. Exported subtitles are burned into the video, and an uploaded voiceover or music track can be mixed in when your browser supports audio capture. MP4 is used only when supported; otherwise FrameForge exports WebM. Browser speech playback remains preview-only.</p></div></div>
    </section>
@@ -1159,7 +1163,24 @@ function App({initial,replace}){
  </div>
 }
 function Workspace(){
- const [project,open]=useState({id:0});
- return <App key={project.id} initial={project.data} replace={data=>open({id:project.id+1,data})}/>;
+ const [project,open]=useState(()=>({id:0,...workspace(location.hash==='#temporary')}));
+ const reset=temporary=>{
+   const next=workspace(temporary);
+   history.replaceState(null,'',location.pathname+location.search+(next.temporary?'#temporary':''));
+   open(old=>({...next,id:old.id+1}));
+ };
+ useEffect(()=>{
+   const changed=e=>{if(!project.temporary&&(e.key===revisionKey||e.key===null))reset(true);};
+   const restored=e=>{
+     if(!e.persisted)return;
+     if(project.temporary)return reset(true);
+     try{project.store.getItem(revisionKey);}catch{reset(true);}
+   };
+   window.addEventListener('storage',changed);
+   window.addEventListener('pageshow',restored);
+   return ()=>{window.removeEventListener('storage',changed);window.removeEventListener('pageshow',restored);};
+ },[project.temporary,project.store]);
+ return <App key={project.id} initial={project.data} store={project.store} temporary={project.temporary}
+   reset={reset} replace={data=>open({...project,id:project.id+1,data})}/>;
 }
 createRoot(document.getElementById('root')).render(<Workspace/>);
