@@ -61,9 +61,9 @@ export function Tools7({location,scene,locked,edit,all,scrub,seek,shorts,toggle}
  <label>Selected object<select value={index} onChange={e=>select(+e.target.value)}>{props.map((p,i)=><option key={i} value={i}>{i+1} · {p.type}</option>)}</select></label>
  <label>Paint<input type="color" value={prop.color} onChange={e=>patch({color:e.target.value})}/></label>
  {['x','z','size','angle'].map((k,i)=><Slider key={k} label={['Horizontal','Depth','Size','Rotation'][i]} value={prop[k]} min={[-14,-15,.25,-180][i]} max={[14,6,3,180][i]} step={i===3?5:.1} update={v=>patch({[k]:v})}/>)}
- {['Gate','Beacon','Chest','Crystal','Switch'].includes(prop.type)&&<>
- <button onClick={()=>patch({trigger:Math.min(.86,time)})}>Animate here</button>
- <button onClick={()=>patch({trigger:-1})}>{prop.trigger<0?'Inactive':'Clear at '+(prop.trigger*scene.duration).toFixed(1)+'s'}</button></>}
+ {['Gate','Beacon','Chest','Crystal','Switch','Lever'].includes(prop.type)&&<>
+ <button onClick={()=>patch({autoTrigger:false,trigger:Math.min(.86,time)})}>Animate here</button>
+ <button onClick={()=>patch({autoTrigger:false,trigger:-1})}>{prop.trigger<0?'Inactive':'Clear at '+(prop.trigger*scene.duration).toFixed(1)+'s'}</button></>}
  <button onClick={()=>edit({props:props.filter((_,i)=>i!==index)})}>Remove object</button>
  <button onClick={()=>all({props})}>Copy set to all</button>
  </>}
@@ -88,7 +88,7 @@ export function Tools7({location,scene,locked,edit,all,scrub,seek,shorts,toggle}
  <label>Word colour<input type="color" value={scene.highlight||'#ffdc64'} onChange={e=>edit({highlight:e.target.value})}/></label>
  </>}
  </fieldset>
- <p>{tab==='World'?'Place up to 16 objects. Use the playhead to trigger gates, chests, beacons and crystals.':tab==='Tracks'?'Move the playhead above, then set offsets. Two keys create movement. Character tracks adjust visible performers.':'Vertical scenery, narration and animated titles. Words follow the scene duration. Edit Caption to change the title.'}</p>
+ <p>{tab==='World'?'Place up to 16 objects. Use the playhead to trigger gates, chests, beacons and crystals. A lever lights the carnival wheel or boosts aquarium bubbles.':tab==='Tracks'?'Move the playhead above, then set offsets. Two keys create movement. Character tracks adjust visible performers.':'Vertical scenery, narration and animated titles. Words follow the scene duration. Edit Caption to change the title.'}</p>
  </div>;
 }
 

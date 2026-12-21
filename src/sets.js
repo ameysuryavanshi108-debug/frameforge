@@ -17,7 +17,62 @@ export function buildSet(id){
  const cone=(...args)=>item('cone',...args),lit=(...args)=>item('lit',...args);
  const floor=(color,size=150)=>box(0,-.3,0,size,.6,size,color);
  const mountain=(x,z,h,c)=>cone(x,h/2,z,h*1.55,h,h*1.25,c);
- if(id==='harbor'){
+ if(id==='aquarium'){
+   floor('#163052');
+   for(let j=-12;j<=12;j++){
+     box(2*j,.002,0,1.96,.012,20,'#27435d');
+     lit(2*j,.015,-3.25,1.93,.02,.045,'#87f0f1');
+   }
+   for(let i=0;i<9;i++)lit(0,i*2,-19,68,2.03,.2,
+     ['#0d3556','#0d4268','#10587c','#126488','#147597','#208da9','#34acc1','#45c0c9','#86eaed'][i]);
+   for(let i=-4;i<=4;i++){
+     box(i*7,6,-8,.4,15,.6,'#193452');
+     lit(i*7+.17,6,-7.67,.05,15,.08,'#58cbd1');
+   }
+   box(0,.42,-8,65,.84,.84,'#101f36');
+   lit(0,.89,-7.58,65,.08,.12,'#76fff8');
+   for(let i=0;i<72;i++){
+     const x=rand()*46-23,y=rand()*2.5;
+     rock(x,.2,-12-rand()*5,1+rand()*3,y,2,'#23607e');
+     for(let k=-1;k<=1;k++)box(x+.24*k,y*.61,-10-rand()*2,.16,y+.64,.16,['#fc9376','#55cba9','#aa8cee'][i%3],-k*.31);
+   }
+   for(let i=0;i<29;i++){
+     const x=rand()*44-22,y=2.5+rand()*8,z=-9-rand()*6,s=.54+rand()*.72;
+     const color=['#ffc761','#ff8466','#8bf7ee'][i%3];
+     item('fish',x,y,z,s,.47*s,.34*s,color);
+     item('fish',x-.64*s,y,z,.34*s,.38*s,.18*s,color,.78);
+     item('fish',x+.31*s,y+.065*s,z+.178*s,.083*s,.082*s,.04,'#173044');
+     item('fish',x-.08*s,y,z+.17*s,.1*s,.47*s,.031,'#fff6dc');
+   }
+   for(let i=0;i<84;i++)item('bubbles',(i%5-2)*3+rand()*.55,rand()*12,-8.64,.08,.08,.08,'#9af6ff');
+ }else if(id==='carnival'){
+   floor('#372946');
+   for(let i=-20;i<=20;i++)box(0,.002,i*.78,24,.012,.75,i%2?'#774e58':'#6e4858');
+   for(let i=0;i<220;i++)lit(rand()*90-45,rand()*36,-42,.075,.075,.08,'#fff6bc');
+   for(const side of [-1,1]){
+     box(-1.7+side*1.65,4,-29,.42,9,.42,'#dc4860',side*.4);
+     for(let j=0;j<3;j++){
+       const x=side*(7+j*6),z=-9-j*3;
+       box(x,1.3,z,5,2.6,3,'#90395c');
+       lit(x,1.85,z+1.55,4.4,1.1,.11,'#ffbb71');
+       for(let k=-4;k<=4;k++){
+         box(x+k*.6,3,z+.8,.6,.34,3.6,k%2?'#e45360':'#ffe2bd');
+         lit(x+k*.6,2.66,z+2.57,.14,.15,.14,'#ffe195');
+       }
+     }
+   }
+   for(let i=0;i<48;i++){
+     const a=i*Math.PI/24,c=Math.cos(a),s=Math.sin(a);
+     item('wheel',-1.7+6*c,7+6*s,-28,.16,.81,.18,i%2?'#fff1ac':'#ff7899',a);
+     if(i%4===0){
+       item('wheel',-1.7+3*c,7+3*s,-28,.09,6,.11,'#78dfff',a-Math.PI/2);
+       item('seats',-1.7+6*c,6.55+6*s,-27.72,1.22,.78,.52,['#ff567d','#72ebee','#ffd767'][i/4%3]);
+       item('seats',-1.7+6*c,6.91+6*s,-27.72,1.33,.13,.54,'#fff0ce');
+     }
+   }
+   lit(-1.7,7,-27.55,.92,.92,.44,'#ffcc5c',.785);
+   for(let j=-15;j<=15;j++)lit(j*.75,6.26+.014*j*j,-6,.17,.23,.18,j%2?'#fb97dc':'#ffef87');
+ }else if(id==='harbor'){
    box(0,-.99,0,220,1.5,220,'#1585a4');
    for(let i=0;i<48;i++)box(0,-.17,16-i*.54,23,.34,.52,i%3?'#bc835e':'#d09872');
    for(const x of [-11,11])for(let i=0;i<6;i++){
@@ -216,11 +271,45 @@ export function buildSet(id){
  for(const [kind,rows] of batches){
    const geo=kind==='cone'?new T.ConeGeometry(.5,1,8):kind==='rock'?new T.IcosahedronGeometry(.5,1):
      ['sky','planet','dome'].includes(kind)?new T.SphereGeometry(.5,28,16):new T.BoxGeometry();
-   const mat=['sky','lit','planet'].includes(kind)?new T.MeshBasicMaterial({fog:false,side:kind==='sky'?T.BackSide:T.FrontSide}):new T.MeshStandardMaterial({roughness:.87});
+   const mat=['sky','lit','planet','fish','wheel','seats','bubbles'].includes(kind)?new T.MeshBasicMaterial({fog:false,side:kind==='sky'?T.BackSide:T.FrontSide}):new T.MeshStandardMaterial({roughness:.87});
    const mesh=new T.InstancedMesh(geo,mat,rows.length);
    rows.forEach(([matrix,color],i)=>{mesh.setMatrixAt(i,matrix);mesh.setColorAt(i,color);});
    mesh.receiveShadow=mat.isMeshStandardMaterial===true;
    mesh.castShadow=mesh.receiveShadow&&kind!=='foam';
+   if(['fish','wheel','seats','bubbles'].includes(kind)){
+     const bubbleSize=new T.Vector3();
+     const before=group.userData.frame,m=new T.Matrix4(),spin=new T.Matrix4(),offset=new T.Matrix4().makeTranslation(1.7,-7,0);
+     mesh.name=kind;
+     mesh.frustumCulled=false;
+     mesh.instanceMatrix.setUsage(T.DynamicDrawUsage);
+     group.userData.frame=(time,power=0)=>{
+       before?.(time,power);
+       const angle=time*.21,c=Math.cos(angle),s=Math.sin(angle);
+       spin.makeRotationZ(angle).setPosition(-1.7,7,0).multiply(offset);
+       rows.forEach(([base],i)=>{
+         m.copy(base);
+         const a=m.elements;
+         if(kind==='wheel')m.premultiply(spin);
+         if(kind==='seats'){
+           const x=a[12]+1.7,y=a[13]+(i%2?.09:.45)-7;
+           a[12]+=x*(c-1)-y*s;a[13]+=x*s+y*(c-1);
+         }
+         if(kind==='fish'){
+           const n=Math.floor(i/4);
+           a[12]=(a[12]+24+time*(1.1+n%4*.29))%48-24;
+           a[13]+=.33*Math.sin(time*1.7+n);
+         }
+         if(kind==='bubbles'){
+           a[13]=(a[13]+time*(1.6+i%4*.32))%12;
+           a[12]+=.19*Math.sin(i+time*2);
+           m.scale(bubbleSize.setScalar(.28+power*1.64));
+         }
+         mesh.setMatrixAt(i,m);
+       });
+       if(kind==='wheel'||kind==='seats')mat.color.setScalar(.46+power*.54);
+       mesh.instanceMatrix.needsUpdate=true;
+     };
+   }
    if(kind==='foam'){
      const m=new T.Matrix4();
      group.userData.frame=time=>{
@@ -240,8 +329,8 @@ export function buildSet(id){
 export function setSwitcher(scene,town){
  const cache=new Map();
  let previous;
- return (id,time=0)=>{
-   if(id===previous){cache.get(id)?.userData.frame?.(time);return;}
+ return (id,time=0,power=0)=>{
+   if(id===previous){cache.get(id)?.userData.frame?.(time,power);return;}
    previous=id;
    const custom=Object.hasOwn(extraLocations,id);
    for(const obj of town)obj.visible=!custom;
@@ -249,6 +338,6 @@ export function setSwitcher(scene,town){
      const set=buildSet(id);cache.set(id,set);scene.add(set);
    }
    for(const [key,set] of cache)set.visible=key===id;
-   cache.get(id)?.userData.frame?.(time);
+   cache.get(id)?.userData.frame?.(time,power);
  };
 }

@@ -14,7 +14,7 @@ export function Finish({options={},change,locked,shorts,cues}){
    link.download='frameforge.srt';link.click();setTimeout(()=>URL.revokeObjectURL(link.href),30000);
  }
  return <details className="v7">
-  <summary>Finishing studio · V12</summary>
+  <summary>Finishing studio · V13</summary>
   <fieldset disabled={locked}>
    {select('Studio lighting','lighting',['Natural','Softbox','Dramatic'])}
    {select('Lens','lens',['Clean','Vignette','Widescreen'])}

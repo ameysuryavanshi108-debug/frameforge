@@ -10,7 +10,9 @@ export const locations=[
  ['metro','Midnight metro',/\b(metro|subway|train platform|train station)\b/],
  ['garden','Lantern garden',/\b(lantern garden|cherry blossoms?|sakura|japanese garden)\b/],
  ['harbor','Lighthouse harbor',/\b(harbo[u]?r|marina|lighthouse|fishing pier|boardwalk|docks)\b/],
- ['observatory','Summit observatory',/\b(observatory|planetarium|telescope|stargazing)\b/]
+ ['observatory','Summit observatory',/\b(observatory|planetarium|telescope|stargazing)\b/],
+ ['aquarium','Ocean gallery',/\b(aquarium|ocean gallery|fish tunnel|marine exhibit)\b/],
+ ['carnival','Starlight carnival',/\b(carnival|funfair|ferris wheel|amusement park|theme park)\b/]
 ];
 export const extraLocations=Object.fromEntries(locations.map(([id])=>[id,[35,65]]));
 export const inferLocation=text=>locations.find(([, ,pattern])=>pattern.test(text.toLowerCase()))?.[0];

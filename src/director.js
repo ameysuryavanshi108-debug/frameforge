@@ -93,9 +93,11 @@ export function titleCard(ctx,scene,t){
 // Only create props for explicit stage directions. Dialogue is never a trigger.
 export function stageDirections(scene){
  if(scene.props?.length)return scene;
+ if(!scene.direction&&/^[\w'-]+\s*:/.test(scene.text))return scene;
  const t=(scene.direction||scene.text).toLowerCase().replace(/^(blue|red|green|yellow|purple)\s*:.*$/,'').replace(/["“][^"”]*["”]/g,'');
  const props=[];
  for(const [pattern,type,x,z,color] of [
+   [/\b(?:pulls?|pulled|pulling|flips?|flipped) (?:the |a )?lever\b/,'Lever',-.48,.95,'#ff813e'],
    [/\b(?:press(?:es|ed|ing)?|push(?:es|ed|ing)?|flip(?:s|ped|ping)?) (?:the |a )?(?:button|switch)\b/,'Switch',.45,1,'#f94555'],
    [/\bopen(?:s|ed|ing)? (?:the |a )?(?:treasure )?chest\b/,'Chest',.45,1,'#955a39'],
    [/\bopen(?:s|ed|ing)? (?:the |a )?gate\b/,'Gate',0,-3,'#8f6261'],
@@ -103,8 +105,8 @@ export function stageDirections(scene){
    [/\b(?:lifted|lifts?|floating) (?:the |a )?crystal\b/,'Crystal',0,1,'#72adff']
  ]){
    const match=pattern.exec(t);
-   if(match&&!/\b(?:never|not|didn't)\s*$/.test(t.slice(0,match.index)))
-     props.push({type,x,z,color,angle:0,size:1,trigger:Math.min(.8,.18+.66*match.index/t.length)});
+   if(match&&!/\b(?:never|not|didn't|doesn't|won't|don't)\s*$/.test(t.slice(0,match.index)))
+     props.push({type,x,z,color,angle:0,size:1,...(type==='Lever'?{autoTrigger:true}:{}),trigger:Math.min(.8,.18+.66*match.index/t.length)});
  }
  return props.length?{...scene,props}:scene;
 }

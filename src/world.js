@@ -1,5 +1,5 @@
 import * as T from 'three';
-export const objects=['Cottage','Tower','Pine','Gate','Chest','Beacon','Bench','Crystal','Switch','Crate','Windmill'];
+export const objects=['Cottage','Tower','Pine','Gate','Chest','Beacon','Bench','Crystal','Switch','Crate','Windmill','Lever'];
 function make(type,color){
  const root=new T.Group();
  const box=(x,y,z,w,h,d,c=color,parent=root)=>{
@@ -23,6 +23,15 @@ function make(type,color){
      const m=new T.Mesh(new T.ConeGeometry(1.75-j*.31,2.6,9),new T.MeshStandardMaterial({color}));
      m.position.y=2.35+j;root.add(m);
    }
+ }else if(type==='Lever'){
+   box(0,.85,0,.75,1.7,.65,ink);
+   box(0,1.68,0,.96,.15,.78,trim);
+   const pivot=new T.Group();pivot.position.y=1.75;root.add(pivot);
+   box(0,.33,0,.12,.66,.12,trim,pivot);
+   box(0,.68,0,.42,.22,.24,color,pivot);
+   const indicator=box(0,1.37,.34,.42,.12,.06,ink);
+   indicator.material.emissive.set('#58ffb0');
+   animate=u=>{pivot.rotation.x=-.53+1.06*u;indicator.material.emissiveIntensity=2*u;};
  }else if(type==='Switch'){
    box(0,1,0,.9,2,.74,ink);
    box(0,2,0,1.15,.16,.95,trim);

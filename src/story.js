@@ -1,3 +1,4 @@
+import {actionMood} from './acting.js';
 import {parse,resolveActions,compile,ids,names,sports} from './motion.js';
 import {inferLocation,extraLocations} from './locations.js';
 import {direct,retime,speakerIndex} from './studio.js';
@@ -94,9 +95,9 @@ const ballAction=e=>sports.has(e.action)||e.action==='carry'||e.action==='drop'|
 const label=id=>names[ids.indexOf(id)];
 const advancedEmotion=text=>{
  if(/\b(?:relieved|calmed down|relaxed|safe again|took a deep breath)\b/i.test(text))return 'calm';
- if(/\b(?:trembl\w*|shiver\w*|petrified|froze in terror|nervous|footsteps behind)\b/i.test(text))return 'scared';
- if(/\b(?:heartbroken|lonely|tears|sobb\w+|griev\w+|missed you)\b/i.test(text))return 'sad';
- if(/\b(?:delighted|grin\w*|celebrat\w*|won|joyful|thrilled|smiles?)\b/i.test(text))return 'happy';
+ if(/\b(?:trembl\w*|shiver\w*|flinch\w*|petrified|froze in terror|nervous|footsteps behind)\b/i.test(text))return 'scared';
+ if(/\b(?:cried|crying|cries|heartbroken|lonely|tears|sobb\w+|griev\w+|missed you)\b/i.test(text))return 'sad';
+ if(/\b(?:laugh\w*|giggl\w*|chuckl\w*|delighted|grin\w*|celebrat\w*|won|joyful|thrilled|smiles?)\b/i.test(text))return 'happy';
  if(/\b(?:fuming|rage|outraged|yelled)\b/i.test(text))return 'angry';
  if(/\b(?:gasp\w*|stunned|speechless|amazed)\b/i.test(text))return 'surprised';
  return classifyExpression(text);
@@ -207,14 +208,18 @@ export function analyzeScenes(scenes,settings={}){
    if(p.speaker>=0)previousSpeaker=p.speaker;
    const moodText=(scene.direction||'')+' '+row.spoken;
    const forced=scene.expression&&scene.expression!=='auto';
-   const mood=forced?scene.expression:advancedEmotion(moodText);
+   const expressive=events.filter(e=>actionMood(e.action));
+   const mood=forced?scene.expression:advancedEmotion(expressive.length&&scene.direction?row.spoken:moodText);
    const primary=events[0].actor;
    const who=p.speaker>=0?ids[p.speaker]:primary;
    p.faces={};
-   if(mood!=='neutral'||forced)memory.set(who,{mood,until:i+2});
+   if(forced||mood!=='neutral'&&(!expressive.length||scene.direction))memory.set(who,{mood,until:i+2});
    for(const chunk of line.split(/\b(?:while|then|and|but)\b|[,;]/i)){
      const name=chunk.match(/\b(?:Blue|Red|Green|Yellow|Purple)\b/i)?.[0],kind=advancedEmotion(chunk);
      if(name&&kind!=='neutral'&&!forced)memory.set(ids[person(name)],{mood:kind,until:i+2});
+   }
+   if(!forced)for(const e of expressive){
+     memory.set(e.actor,{mood:actionMood(e.action),until:i+2});
    }
    for(const [id,value] of memory)if(value.until>=i)p.faces[ids.indexOf(id)]=value.mood==='calm'?'neutral':value.mood;
    const emotion=scene.faces?.[who]||(memory.get(who)?.until>=i?memory.get(who).mood:'neutral');
@@ -239,7 +244,7 @@ export function analyzeScenes(scenes,settings={}){
    else if(/\b(moonlight|after dark|pitch black)\b/i.test(line))p.lighting='night';
    else if(/\b(twilight|golden hour)\b/i.test(line))p.lighting='sunset';
    else if(last&&!/\b(night|midnight|[1-5]\s*a\.?m\.?|sunset|dusk|evening|morning|daylight|noon|sunrise)\b/i.test(line))p.lighting=last.lighting;
-   if(p.location==='observatory'&&last?.location!==p.location&&!/\b(day|morning|daylight|noon|sunset|evening)\b/i.test(line))p.lighting='night';
+   if(['observatory','carnival','aquarium'].includes(p.location)&&last?.location!==p.location&&!/\b(day|morning|daylight|noon|sunset|evening)\b/i.test(line))p.lighting='night';
    if(scene.light)p.lighting=scene.light;
    p.named=!!scene.beats||!!scene.actorOverride||!!first||!!continuation;
    const occupied=new Set();
@@ -280,7 +285,12 @@ export function analyzeScenes(scenes,settings={}){
    p.transition=cutInTime?'Fade':changed?'Iris':'Cut';
    if(last)last.outgoing=p.transition;
    const existing=sets.get(p.location)||[];
-   const placed=scene.props??stageDirections(normalized[i]).props;
+   const pull=events.find(e=>e.action==='pull-lever');
+   const placed=(scene.props??stageDirections(normalized[i]).props)?.map(prop=>{
+     if(prop.type!=='Lever'||!prop.autoTrigger||!pull)return prop;
+     const trigger=(pull.start+(pull.end-pull.start)*.36)/scene.duration;
+     return {...prop,trigger:Math.min(.86,trigger)};
+   });
    p.props=placed===undefined?existing:!placed.length?[]:
      [...placed,...existing.filter(a=>!placed.some(b=>b.type===a.type))].slice(0,16);
    sets.set(p.location,p.props.map(prop=>prop.trigger>=0?{...prop,trigger:-2}:prop));

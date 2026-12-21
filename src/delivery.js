@@ -5,15 +5,22 @@ const clamp=(x,min,max)=>Math.max(min,Math.min(max,x));
 export function phrases(text,delivery={},speed=1){
  const raw=text.replace(/^(blue|red|green|yellow|purple)\s*:\s*/i,'').trim();
  if(delivery.style==='Classic')return [{text:raw,speed,pause:0}];
- const clean=raw.replace(/\s+/g,' ').replace(/\.{3,}/g,'…').replace(/!{2,}/g,'!').replace(/\?{2,}/g,'?')
+ const conversation=delivery.style==='Conversational';
+ // Speak clock readings and initialisms without changing screen captions.
+ const spoken=conversation?raw.replace(/\b(1[0-2]|[1-9]):([0-5]\d)\s*([ap])\.?m\b/gi,
+   (_,h,m,ap)=>h+(m==='00'?'':+m<10?' oh '+Number(m):' '+m)+' '+ap.toUpperCase()+' M')
+   .replace(/\b(AI|VR|GPS|USB|PC)\b/g,m=>m.split('').join(' ')):raw;
+ const clean=spoken.replace(/\s+/g,' ').replace(/\.{3,}/g,'…').replace(/!{2,}/g,'!').replace(/\?{2,}/g,'?')
    .replace(/\b([1-9]|1[0-2])\s*([ap])\.?m\.?\b/gi,(_,n,p)=>n+' '+p.toUpperCase()+' M');
  // Leave ordinary clauses together so the voice can phrase the whole thought.
- const expressive=delivery.style==='Expressive';
+ const expressive=conversation||delivery.style==='Expressive';
  // Keep short clauses intact and give long contrasts their own delivery.
  const script=expressive?clean.replace(/([,])\s+(?=(?:but|yet|until|then|instead)\b)/gi,'$1\n')
    .replace(/([!?]["”]?)\s+(?=[A-Z])/g,'$1\n'):clean;
  const parts=[];
- for(const phrase of script.split(/\n|(?<=…|;|—)\s+/u)){
+ const turns=conversation?script.replace(/([.])\s+(?=[A-Z])/g,(m,stop,offset,line)=>
+   /\b(?:Dr|Mr|Mrs|Ms|Prof|St|Jr)$/i.test(line.slice(0,offset))?m:stop+'\n'):script;
+ for(const phrase of turns.split(/\n|(?<=…|;|—)\s+/u)){
    let line='';
    for(const word of phrase.split(' ')){
      if(line.length+word.length>220||line.length>120&&/[,!?]$/.test(line)){
@@ -45,6 +52,14 @@ export function phrases(text,delivery={},speed=1){
      pause+=quiet?90:urgent&&!suspense?-45:question?60:0;
      if(suspense)pause+=100;
      if(!last&&/,$/.test(line))pause=quiet?215:130;
+   }
+   if(conversation){
+     const hesitation=/^(well|um|uh|wait|actually|okay|hey)\b/i.test(line);
+     const aside=/^(and|so|because|then)\b/i.test(line);
+     pace+=hesitation?-.042:aside?.028:question?-.016:0;
+     if(!last&&!suspense)pause=/,$/.test(line)?125:question?305:excited?190:230;
+     if(last&&delivery.change)pause=question?230:excited?160:215;
+     if(suspense)pause=505;
    }
    if(!/[.!?,;:…—]["”']?$/.test(line))line+=last?'.':',';
    return {text:line,speed:clamp(pace*(delivery.tempo||1),.78,1.19),pause:Math.round(pause*rate/1000)};

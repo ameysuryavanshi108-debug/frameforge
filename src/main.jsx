@@ -1,3 +1,5 @@
+import {batchTown} from './batch.js';
+import {actionMood,react} from './acting.js';
 import {ShotDesk} from './ShotDesk.jsx';
 import {frameShot,splitShots,suggestShots} from './shots.js';
 import {greet,reachHand,blinkAt,articulation} from './performance.js';
@@ -365,7 +367,9 @@ function App({initial,replace}){
        const dot=new THREE.Mesh(new THREE.BoxGeometry(.034,.039,.012),glint);
        dot.position.set(-.017,.034,.021);eye.add(dot);
      }
-     return {group,spine,leftArm,rightArm,leftLeg,rightLeg,headGroup,leftEye,rightEye,mouth,smile,leftBrow,rightBrow,torso};
+     const tear=new THREE.Mesh(new THREE.SphereGeometry(.035,8,6),new THREE.MeshBasicMaterial({color:'#7dd8fc'}));
+     tear.geometry.scale(.8,1.56,.65);tear.position.set(-.22,0,.441);tear.visible=false;headGroup.add(tear);
+     return {tear,group,spine,leftArm,rightArm,leftLeg,rightLeg,headGroup,leftEye,rightEye,mouth,smile,leftBrow,rightBrow,torso};
    };
    const leadCharacter=character(-1.15,7,leadColor,'#30231e','#c98f68',1.35);
    const friendCharacter=character(2.05,8.5,friendColor,'#382a20','#e0ad83',1.2);
@@ -504,6 +508,7 @@ function App({initial,replace}){
    for(const [x,z] of [[-43,-23],[-43,22],[43,22],[43,-23]]){box(9,.55,1.1,mat('#397b3e'),x,.35,z);box(1.1,.55,8,mat('#397b3e'),x-4,.35,z);}
    cinema.furnish();
    const movingProps=new Set([ball,...hoopParts,...meals]);
+   batchTown(scene,scene.children.slice(townStart).filter(obj=>!movingProps.has(obj)),cinema.glass);
    const switchSet=setSwitcher(scene,[ground,...scene.children.slice(townStart).filter(obj=>!movingProps.has(obj))]);
    // The paused preview is a still image, not a full-speed background WebGL loop.
    // Coalesce viewport changes and avoid reallocating unchanged drawing buffers.
@@ -601,7 +606,9 @@ function App({initial,replace}){
      const dt=sample?.dt??Math.min(.08,Math.max(0,elapsed-previousTime));
      previousTime=elapsed;
      const light=activeScene?.light||plan.lighting||environment;
-     switchSet(plan.location,elapsed);
+     const lever=plan.props?.find(p=>p.type==='Lever');
+     const power=lever?.trigger===-2?1:lever?.trigger>=0?THREE.MathUtils.smoothstep(local/activeScene.duration,lever.trigger,lever.trigger+.14):0;
+     switchSet(plan.location,elapsed,power);
      cinema.update(light,plan.location,bulbMat,visual.current.finish?.lighting);
      const sequence=sceneActionsRef.current[idx];
      if(!sequence){showWorld([]);cast.forEach(c=>c.group.visible=false);shadows.forEach(m=>m.visible=false);meals.forEach(m=>m.visible=false);ball.visible=false;cinema.frame(camera,controls.target,light);renderer.render(scene,camera);return;}
@@ -627,7 +634,7 @@ function App({initial,replace}){
      const propEvent=playing.find(s=>sports.has(s.e.action))?.e;
      const focus=propEvent||playing.find(s=>s.e.action==='talk')?.e||playing[0]?.e||states.find(s=>s.e)?.e;
      const actor=focus?.n??0;shotActor=actor;action=focus?.action||'idle';
-     const interactive=(plan.props??activeScene.props)?.filter(p=>p.trigger>=0&&['Gate','Chest','Beacon','Crystal','Switch'].includes(p.type))||[];
+     const interactive=(plan.props??activeScene.props)?.filter(p=>p.trigger>=0&&['Gate','Chest','Beacon','Crystal','Switch','Lever'].includes(p.type))||[];
      const prop=interactive.find(p=>fraction>=p.trigger-.17&&fraction<=p.trigger+.32);
      const path=propEvent?ballPath(states,propEvent,ground,basket):null;
      const expression=sceneExpressionsRef.current[idx]||'neutral';
@@ -637,17 +644,23 @@ function App({initial,replace}){
      cast.forEach((c,i)=>{
        const state=states[i],event=state.e;
        c.group.visible=sequence.visible[i];
+       if(!c.group.visible){shadows[i].visible=false;meals[i].visible=false;return;}
        poseRig(c,state,elapsed,i,ground,propEvent?.target===i?path.receive:0);
-       if(i===actor&&prop&&action==='idle'&&cue.held==null){
+       if(prop&&(event?.action==='pull-lever'&&prop.type==='Lever'||i===actor&&action==='idle')&&cue.held==null){
          const dx=anchor[0]+prop.x-state.x,dz=anchor[1]+prop.z-state.z;
          const reach=THREE.MathUtils.smoothstep(fraction,Math.max(0,prop.trigger-.17),prop.trigger+.03)*
            (1-THREE.MathUtils.smoothstep(fraction,prop.trigger+.14,prop.trigger+.32));
          const yaw=Math.atan2(dx,dz)-state.yaw;
          c.group.rotation.y+=Math.atan2(Math.sin(yaw),Math.cos(yaw))*reach;
          c.spine.rotation.x+=reach*(prop.type==='Chest'?.36:.13);
-         c.rightArm.rotation.x-=reach*(prop.type==='Chest'?1.1:1.5);
+         if(prop.type!=='Lever')c.rightArm.rotation.x-=reach*(prop.type==='Chest'?1.1:1.5);
          c.headGroup.rotation.x+=reach*.12;
-         const handle=new THREE.Vector3(anchor[0]+prop.x,ground+prop.size*({Switch:2.34,Chest:1,Gate:2,Beacon:3.4,Crystal:1.4}[prop.type]),anchor[1]+prop.z);
+         const leverAngle=-.53+1.06*power;
+         const handle=new THREE.Vector3(anchor[0]+prop.x,ground+prop.size*({Lever:1.75+.68*Math.cos(leverAngle),Switch:2.34,Chest:1,Gate:2,Beacon:3.4,Crystal:1.4}[prop.type]),anchor[1]+prop.z);
+         if(prop.type==='Lever'){
+           const offset=.68*Math.sin(leverAngle)*prop.size;
+           handle.x+=offset*Math.sin(prop.angle*Math.PI/180);handle.z+=offset*Math.cos(prop.angle*Math.PI/180);
+         }
          const side=c.group.worldToLocal(handle.clone()).x;
          reachHand(side<-.1?c.leftArm:c.rightArm,handle,reach);
        }
@@ -761,20 +774,26 @@ function App({initial,replace}){
        }
      };
      cast.forEach((c,i)=>{
+       if(!c.group.visible)return;
+       c.tear.visible=false;
        const visible=!(i===1&&sceneBlankFaceRef.current[idx]);
        for(const feature of [c.leftEye,c.rightEye,c.mouth,c.smile,c.leftBrow,c.rightBrow])feature.visible=visible;
        if(!visible)return;
        const event=states[i].e;
        const named=plan.faces[i],manual=activeScene?.expression&&activeScene.expression!=='auto';
-       const mood=activeScene.faces?.[ids[i]]||(manual&&i===actor?expression:named||(i===actor&&!Object.keys(plan.faces).length?expression:'neutral'));
+       const mood=activeScene.faces?.[ids[i]]||(manual&&i===actor?expression:actionMood(event?.action)||named||(i===actor&&!Object.keys(plan.faces).length?expression:'neutral'));
        const speaking=plan.speaker>=0?plan.speaker===i:event?.action==='talk';
        setFace(c,mood,(isPlaying||local>0)&&speaking);
-       const gaze=event&&['look','talk','pass','point','approach','respond','high-five','handshake'].includes(event.action)&&states[event.target];
+       const listener=!speaking&&plan.speaker>=0&&sequence.visible[plan.speaker]&&(!event||['idle','look'].includes(event.action));
+       const manualFace=(manual&&i===actor)||activeScene.faces?.[ids[i]];
+       react(c,manualFace?undefined:event?.action,states[i].u,speaking,listener,fraction);
+       const gaze=listener?states[plan.speaker]:event&&['look','talk','pass','point','approach','respond','high-five','handshake'].includes(event.action)&&states[event.target];
        const glance=gaze?Math.tanh(gaze.x-states[i].x)*.027:0;
+       if(listener)c.headGroup.rotation.y+=glance*8*Math.sin(fraction*Math.PI);
        c.leftEye.position.x=-.19+glance;c.rightEye.position.x=.19+glance;
        if(mood==='sad')c.headGroup.rotation.x+=.16;
        if(mood==='surprised')c.headGroup.rotation.x-=.14;
-       const blink=blinkAt(elapsed,i);
+       const blink=blinkAt(elapsed,i,manualFace?undefined:event?.action);
        const attentive=event?.action==='look'||event?.action==='respond';
        if(attentive)c.headGroup.rotation.x+=.068*states[i].w*Math.sin(states[i].u*2*Math.PI);
        if(mood==='scared')c.leftBrow.rotation.z+=.12*Math.sin(elapsed*5);
@@ -1040,7 +1059,7 @@ function App({initial,replace}){
  };
  const voices=typeof speechSynthesis!=='undefined'?speechSynthesis.getVoices():[];
  return <div className="app">
-  <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">V12.0</span></div><div className="top-actions"><span className="saved"><span className="dot"/> {storageError?'Storage full':'Local autosave'}</span><button className="icon-btn" title="Settings" onClick={()=>{const panel=document.querySelector('.studio6');panel.open=true;panel.scrollIntoView({block:'center'});}}><Settings2 size={18}/></button><span className="avatar">F</span></div></header>
+  <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">V13.0</span></div><div className="top-actions"><span className="saved"><span className="dot"/> {storageError?'Storage full':'Local autosave'}</span><button className="icon-btn" title="Settings" onClick={()=>{const panel=document.querySelector('.studio6');panel.open=true;panel.scrollIntoView({block:'center'});}}><Settings2 size={18}/></button><span className="avatar">F</span></div></header>
   <main className="shell">
    <aside className="sidebar"><div className="side-label">WORKSPACE</div><button className="side-item active"><Film size={17}/> Video studio</button><button className="side-item" onClick={blank}><RotateCcw size={17}/> New project</button><div className="side-bottom"><div className="free-card"><Sparkles size={17}/><b>Free studio</b><p>Create story videos with tools already in your browser.</p><span>NO API KEY REQUIRED</span></div><div className="profile"><div className="avatar">F</div><div><b>My workspace</b><small>Local project</small></div><ChevronDown size={16}/></div></div></aside>
    <section className="content"><div className="page-head"><div><div className="eyebrow">FRAMEFORGE / DIRECTOR WORKSPACE</div><h1>Story studio</h1><p>Write dialogue, review continuity and direct the cast.</p></div><div className="head-actions"><button className="btn secondary" onClick={blank}><Plus size={16}/> New</button><button className="btn primary" onClick={rebuild}><WandSparkles size={16}/> Generate scenes</button></div></div>
@@ -1072,7 +1091,7 @@ function App({initial,replace}){
    <button className="text-btn" disabled={locked} onClick={()=>editScene(current.id,{cuts:undefined})}>Reset timing</button></details>}
   <small>Drag to inspect a pose. Split divides the words at the nearest estimated time.</small></>}
  </section>
- {current&&<ShotDesk direct={directShots} names={analysis.cast} scene={current} visible={analysis.actions[active].visible} locked={locked} edit={patch=>editScene(current.id,patch)} scrub={scrub} seek={seek} shorts={shorts}/>}
+ {current&&<ShotDesk direct={directShots} names={analysis.cast||names} scene={current} visible={analysis.actions[active].visible} locked={locked} edit={patch=>editScene(current.id,patch)} scrub={scrub} seek={seek} shorts={shorts}/>}
  {current&&<Stage key={current.id} scene={current} sequence={analysis.actions[active]} seed={beatsFrom(analysis.events[active],current.duration)} edit={patch=>editScene(current.id,patch)} locked={locked} shorts={shorts} still={previewEnabled&&!graphicsError?framePNG:null} seek={seek}/>}
  {current&&<Finish options={studio.finish} locked={locked} shorts={shorts} change={finish=>setStudio({...studio,finish})} cues={exportInfo(scenes,true).cues}/>}
  {current&&<Tools7 location={analysis.plan[active]?.location} scene={current} locked={locked} edit={patch=>editScene(current.id,patch)} all={patch=>changeScenes(old=>old.map(s=>({...s,...patch})))} scrub={scrub} seek={seek} shorts={shorts} toggle={()=>{if(!shorts){previousFormat.current=format;setFormat('9:16');}else setFormat(previousFormat.current);setShorts(!shorts);}}/>}
@@ -1117,7 +1136,7 @@ function App({initial,replace}){
  </div><div className="timeline-help">Use “while” for simultaneous actions and “then” for a sequence. Write “Red: Hello!” on its own line to assign dialogue. Set Partner and Parallel action to add a second performer. Target selects who receives a pass or gesture.</div></div><div className="render-settings"><div className="setting-row"><div className="setting-icon"><Mic2 size={16}/></div><div className="setting-copy"><b>Narration</b><small>Use generated narration or uploaded audio in the exported video</small></div><label className="switch"><input type="checkbox" checked={voice} disabled={exporting} onChange={e=>setVoice(e.target.checked)}/><span/></label></div><div className="setting-row"><div className="setting-icon"><Captions size={16}/></div><div className="setting-copy"><b>Subtitles</b><small>On-screen script captions</small></div><label className="switch"><input type="checkbox" checked={captions} disabled={exporting} onChange={e=>setCaptions(e.target.checked)}/><span/></label></div><div className="v7">
  <b>Voice delivery</b>
  <fieldset disabled={locked}>
- <label>Style<select aria-label="Narration style" value={studio.delivery||'Natural'} onChange={e=>adjustVoice({delivery:e.target.value})}><option>Natural</option><option>Expressive</option><option>Storyteller</option><option>Classic</option></select></label>
+ <label>Style<select aria-label="Narration style" value={studio.delivery||'Natural'} onChange={e=>adjustVoice({delivery:e.target.value})}><option>Natural</option><option>Conversational</option><option>Expressive</option><option>Storyteller</option><option>Classic</option></select></label>
  <label>Narrator<select aria-label="Narrator voice" value={studio.narrator||''} onChange={e=>adjustVoice({narrator:e.target.value})}><option value="">Auto</option><option value="af_heart">Heart</option><option value="af_bella">Bella</option></select></label>
  {studio.delivery!=='Classic'&&<label>Pace · {Number(studio.tempo||1).toFixed(2)}×<input type="range" aria-label="Narration pace" min=".9" max="1.1" step=".01" value={studio.tempo||1} onChange={e=>adjustVoice({tempo:+e.target.value})}/></label>}
  <label>Quick preview<input type="checkbox" checked={!!studio.quickPreview} onChange={e=>setStudio({...studio,quickPreview:e.target.checked})}/></label>

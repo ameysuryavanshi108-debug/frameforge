@@ -1,11 +1,17 @@
+import {acting} from './acting.js';
 import {paired,limitPath} from './performance.js';
 import {extraLocations} from './locations.js';
 // Compile once per edit. Runtime sampling never searches the script or simulates earlier frames.
 export const ids=['lead','other','extra0','extra1','extra2'];
 export const names=['Blue','Red','Green','Yellow','Purple'];
-export const actions=['idle','high-five','handshake','salute','think','stretch','bow','cheer','shrug','dance','duck','carry','drop','sit','stand','walk','run','approach','wave','point','nod','shake','jump','clap','talk','look','turn','hold','eat','kick','pass','dribble','shoot','bounce','catch','appear-behind'];
+export const actions=['idle','pull-lever','smile','wink','laugh','cry','gasp','flinch','sigh','high-five','handshake','salute','think','stretch','bow','cheer','shrug','dance','duck','carry','drop','sit','stand','walk','run','approach','wave','point','nod','shake','jump','clap','talk','look','turn','hold','eat','kick','pass','dribble','shoot','bounce','catch','appear-behind'];
 export const sports=new Set(['kick','pass','dribble','shoot','bounce','catch']);
 const words={
+ 'pull-lever':'pulllever',
+ smile:'smile smiles smiled smiling grin grins grinned grinning',
+ wink:'wink winks winked winking',laugh:'laugh laughs laughed laughing giggle giggles giggled chuckle chuckles chuckled',
+ cry:'cry cries cried crying sob sobs sobbed sobbing',gasp:'gasp gasps gasped gasping',
+ flinch:'flinch flinches flinched flinching recoil recoils recoiled',sigh:'sigh sighs sighed sighing',
  'high-five':'highfive',handshake:'handshake',salute:'salute salutes saluting saluted',
  think:'think thinks thinking ponder ponders pondered',stretch:'stretch stretches stretching stretched',
  bow:'bow bows bowed bowing',cheer:'cheer cheers cheered cheering celebrate celebrates celebrated',
@@ -36,6 +42,12 @@ const defaultTarget=id=>id==='lead'?'other':'lead';
 
 export function parse(text,duration=4){
  const input=text.toLowerCase()
+  .replace(/\b(?:pulls?|pulled|pulling|flips?|flipped) (?:the |a )?lever\b/g,'pulllever')
+  .replace(/\b(?:burst|bursts|broke) (?:out laughing|into laughter)\b/g,'laughed')
+  .replace(/\b(?:burst|bursts|broke) into tears\b/g,'cried')
+  .replace(/\b(?:takes?|took) a deep breath\b/g,'sighed')
+  .replace(/\b(?:after|once) (blue|red|yellow|green|purple) ([a-z]+),\s*/g,'$1 $2 then ')
+  .replace(/\b(?:at the same time|at that moment)\b/g,'while')
   .replace(/\b(?:gives?|gave)\s+(blue|red|green|yellow|purple)\s+a\s+high[- ]five\b/g,'highfive $1')
   .replace(/\b(?:high[- ]?fives?|high[- ]?fived|high[- ]?fiving)\b/g,'highfive')
   .replace(/\b(?:shake|shakes|shook|shaking) hands?(?: with)?\b/g,'handshake')
@@ -251,7 +263,9 @@ export function poseRig(rig,state,time,index,ground,receiving=0){
  const gait=e?.distance>.01&&moving.has(action)?(state.gaitWeight??w):0;
  const phase=(e?.phase||0)+distance/stride+index*.5;
  const wave=Math.cos((phase-(mix(.29,.185,speedMix)))*Math.PI*2),breath=Math.sin(time*2.35+index*1.6);
- const jump=action==='jump'?Math.sin(Math.PI*clamp((u-.16)/.68)):0;
+ const emotion=acting(action,u);
+ const air=clamp((u-.16)/.68);
+ const jump=action==='jump'?4*air*(1-air):0;
  const seated=action==='sit'?ease(u*2):action==='stand'?1-ease(u*2):state.seated?1:0;
  const groove=action==='dance'?w*Math.sin(2*Math.PI*(time*1.15+index*.21)):0;
  const bow=action==='bow'?Math.sin(u*Math.PI)**2:0;
@@ -260,7 +274,7 @@ export function poseRig(rig,state,time,index,ground,receiving=0){
  const crouch=.5*(action==='duck'?w:0)+.09*groove*groove+seated*.44+(action==='jump'?Math.sin(Math.PI*u)**2*(1-jump)*.38:0);
  const scale=rig.group.scale.x;
  const bob=gait*((mix(.055,.13,speedMix))*wave*wave-.07);
- rig.group.position.set(x,ground+scale*(bob+jump*.94-crouch),z);
+ rig.group.position.set(x,ground+scale*(bob+jump*.94-crouch+(emotion.bounce||0)),z);
  rig.group.rotation.y=yaw;
  rig.spine.rotation.set(gait*(mix(.065,.22,speedMix))+crouch*.8+breath*.008,-wave*gait*.11,wave*gait*.045);
  rig.headGroup.rotation.set(breath*.018+(action==='nod'?w*.28*Math.sin(4*Math.PI*u):0),
@@ -273,7 +287,7 @@ export function poseRig(rig,state,time,index,ground,receiving=0){
  if(action==='think'){rig.headGroup.rotation.z+=w*.19;rig.headGroup.rotation.x+=w*.11;}
  if(action==='stretch')rig.spine.rotation.z+=w*.19*Math.sin(u*2*Math.PI);
  if(paired.has(action)||action==='respond')rig.spine.rotation.x+=.095*w;
- rig.spine.rotation.x+=bow*.88;
+ rig.spine.rotation.x+=bow*.88+(emotion.lean||0);
  rig.spine.rotation.z+=groove*.24+shrug*.055;
  rig.spine.rotation.y+=groove*.22;
  rig.headGroup.rotation.x+=bow*.22-cheer*.14;
@@ -310,6 +324,12 @@ export function poseRig(rig,state,time,index,ground,receiving=0){
    spread+=side*(cheer*(2.44+.22*Math.sin(6*Math.PI*u))+shrug*.62+Math.abs(groove)*.57);
    elbow-=shrug*1.42+cheer*.26+Math.abs(groove)*.76;
    shoulder+=groove*side*.86-shrug*.28;
+   if(emotion.reach){
+     shoulder-=emotion.reach*(action==='laugh'?.48:.78);
+     elbow-=emotion.reach*(action==='laugh'?1.48:1.84);
+     spread-=side*.34*emotion.reach;
+   }
+   if(action==='cry'&&side===1){shoulder-=.78*w;elbow-=2.03*w;spread-=w*(.36+.13*Math.sin(6*Math.PI*u));}
    if(action==='salute'&&side===1){spread+=1.55*w;shoulder-=w*.86;elbow-=w*1.9;}
    if(action==='think'&&side===1){shoulder-=.81*w;elbow-=1.94*w;spread-=.38*w;}
    if(action==='stretch'){spread+=side*w*2.79;elbow-=w*.19;}

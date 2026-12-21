@@ -46,7 +46,7 @@ export function greet(cast,states,ground){
 // Sweep the actor centre against expanded, rotated footprints. Evaluated
 // during compilation, so a long stride cannot skip a narrow obstacle.
 const bounds={Cottage:[2.5,2],Tower:[2.5,2],Pine:[.28,.28],Bench:[1.5,.52],Chest:[.8,.5],
- Beacon:[.16,.16],Gate:[2.16,.24],Switch:[.48,.4],Windmill:[.4,.4],Crate:[.7,.7]};
+ Beacon:[.16,.16],Gate:[2.16,.24],Lever:[.4,.34],Switch:[.48,.4],Windmill:[.4,.4],Crate:[.7,.7]};
 export function limitPath(from,to,anchor,props,start,end,duration){
  let limit=1;
  for(const p of props||[]){
@@ -86,7 +86,8 @@ export function articulation(levels,brightness,time){
  return {energy:Math.min(1,amplitude*8),bright:brightness?Math.min(1,edge*3/(amplitude+.001)):.55};
 }
 
-export function blinkAt(time,index){
+export function blinkAt(time,index,action){
+ if(action==='wink')return 1;
  const phase=(time+1.17+index*1.14)%(3.64+index*.19);
  const blink=t=>1-.94*smooth(t,0,.058)*(1-smooth(t,.074,.165));
  return blink(phase)*(index%2?blink(phase-.29):1);
