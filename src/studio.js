@@ -2,7 +2,7 @@ import {bed,playBed} from './ambience.js';
 import {ids,sports} from './motion.js';
 
 export const voices=['af_bella','af_heart'];
-export const presets=['Classic','Varsity','Explorer','Street','Racer','Formal','Captain','Trail jacket','Pixel','Flight jacket','Sailor','Field coat','Techwear'];
+export const presets=['Classic','Varsity','Explorer','Street','Racer','Formal','Captain','Trail jacket','Pixel','Flight jacket','Sailor','Field coat','Techwear','Academy','Festival'];
 export const defaults={music:'Off',effects:false,volume:45,
  cast:ids.map((_,i)=>({outfit:'Classic',hair:'#382a20',skin:['#c98f68','#e0ad83','#d4a17b','#ad6f52','#edbe91'][i],voice:voices[i%2]}))};
 

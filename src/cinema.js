@@ -95,6 +95,27 @@ export function createCinema(scene,ambient,sun,road,grass,mobile){
    }
  }
  function furnish(){
+   // Shopfronts flank the avenue, leaving the road and crossings clear.
+   for(const sign of [-1,1])for(let i=0;i<4;i++){
+     const x=sign*13.8,z=-14-i*9.6,h=7+i%3*2;
+     const paint=['#edb890','#96c5bb','#f6d890','#91adca'][i];
+     block(x,h/2,z,8.7,h,8.9,paint);
+     for(const y of [.34,3.9,h])block(x,y,z,9.04,.26,9.23,'#fff0d1');
+     for(let j=-1;j<=1;j++){
+       block(x+j*2.53,2,z+4.51,2.09,3.31,.18,'#35617a');
+       block(x-sign*4.39,2,z+j*2.6,.18,3.31,2.1,'#35617a');
+       for(let y=5.34;y<h;y+=2.22){
+         block(x+j*2.53,y,z+4.54,1.5,1.82,.21,'#46617e');
+         block(x-sign*4.42,y,z+j*2.6,.22,1.82,1.55,'#46617e');
+         block(x-sign*4.58,y-.88,z+j*2.6,.51,.19,1.9,'#fff1cf');
+       }
+     }
+     for(let j=-5;j<=5;j++){
+       const stripe=j%2?'#fff4d8':i%2?'#168784':'#e26046';
+       block(x-sign*4.83,3.6,z+j*.79,1.23,.39,.79,stripe);
+       block(x+j*.79,3.6,z+4.97,.79,.39,1.23,stripe);
+     }
+   }
    for(let i=-88;i<90;i+=4)if(Math.abs(i)>9)for(const side of [-1,1]){
      block(side*7.12,.15,i,.24,.15,3.94,'#ded9cc');
      block(i,.15,side*7.12,3.94,.15,.24,'#ded9cc');
@@ -141,6 +162,9 @@ export function createCinema(scene,ambient,sun,road,grass,mobile){
    keyLight.position.set(-64,5.4,location==='interior'?70:-58);
    keyLight.color.set(indoor?'#ffcf95':night?'#dbebff':'#fff2e3');
    keyLight.intensity=indoor?39:night?23:30;
+   if(location==='market'){
+     ambient.color.set('#fff8ee');ambient.intensity=2.21;sun.intensity=1.18;
+   }
    const dramatic=style==='Dramatic',soft=style==='Softbox';
    rim.color.set(dramatic?'#6fcaff':light==='sunset'?'#ffb45e':'#c6e1ff');
    rim.intensity=dramatic?2.1:night?1.05:.55;

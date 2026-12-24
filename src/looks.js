@@ -1,13 +1,14 @@
+import {sculptHair} from './sculpt.js';
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
-export const styles=['Sweep','Curls','Ponytail','Crop','Spikes','Classic','Bun','Braids','Mohawk','Side part','Twin buns','Layered fringe','High fade'];
+export const styles=['Sweep','Curls','Ponytail','Crop','Spikes','Classic','Bun','Braids','Mohawk','Side part','Twin buns','Layered fringe','High fade','Curtains'];
 export const gear=['None','Glasses','Headband','Scarf','Crown','Visor','Bow tie','Earbuds','Headphones','Beanie','Studio headset','Aviators'];
 export function styleAvatar(config,n,head,torso,hair,shirt){
  const style=config.style||styles[n],accessory=config.accessory;
  const accent=config.accent||'#ffc755';
  const hairMat=new T.MeshStandardMaterial({color:hair,roughness:.78});
  const part=(parent,x,y,z,w,h,d,color,angle=0)=>{
-   const geo=new RoundedBoxGeometry(w,h,d,1,Math.min(w,h,d)*.26);
+   const geo=new RoundedBoxGeometry(w,h,d,1,Math.min(w,h,d)*.41);
    const m=new T.Mesh(geo,color===hair?hairMat:new T.MeshStandardMaterial({color}));
    m.position.set(x,y,z);m.rotation.z=angle;parent.add(m);
    return m;
@@ -28,36 +29,20 @@ export function styleAvatar(config,n,head,torso,hair,shirt){
    for(const k of [-1,1])part(torso,.505*k,.2,.309,.058,.7,.039,accent);
  }
  const cap=config.outfit==='Varsity';
- lock(0,.47,-.04,.93,.28,.87,hair);
- lock(0,.13,-.375,.88,.69,.18,hair);
- for(const k of [-1,1])lock(k*.393,.31,-.025,.15,.38,.82,hair);
- if(style==='Sweep'){
-   lock(-.13,cap?.45:.51,cap?.28:.35,.72,.225,.26,hair,.24);
-   lock(.28,cap?.44:.49,cap?.28:.34,.36,.24,.25,hair,-.49);
-   if(!cap)lock(.02,.64,.08,.82,.18,.63,hair,.14);
- }else if(style==='Curls'){
-   const geo=new T.IcosahedronGeometry(cap?.115:.185,1);
-   for(let i=0;i<9;i++){
-     const a=i*2*Math.PI/9,m=new T.Mesh(geo,hairMat);
-     m.position.set(.36*Math.sin(a),(cap?.475:.52)+.055*(i%2),.34*Math.cos(a));head.add(m);
+ lock(0,.417,-.039,.918,.31,.846,hair);
+ lock(0,.12,-.342,.86,.69,.206,hair);
+ for(const k of [-1,1])lock(k*.384,.29,-.026,.144,.35,.76,hair);
+ sculptHair(head,style,hair,cap||accessory==='Beanie');
+ if(style==='Curls'){
+   const geo=new T.SphereGeometry(cap?.11:.163,10,7);
+   for(let i=0;i<12;i++){
+     const a=i*Math.PI/6,m=new T.Mesh(geo,hairMat);
+     m.position.set(.376*Math.sin(a),(cap?.478:.552)+.046*(i%2),.36*Math.cos(a));head.add(m);
    }
- }else if(style==='Ponytail'){
+ }
+ if(style==='Ponytail'){
    lock(0,.34,-.55,.41,.24,.33,accent);
    lock(0,-.035,-.66,.48,.88,.37,hair,.12);
-   lock(-.39,.13,.35,.16,.59,.18,hair,-.14);
- }else if(style==='Spikes'&&!cap){
-   for(let j=-2;j<=2;j++)lock(j*.18,.64-j*j*.018,.16,.17,.34,.5,hair,-.42);
- }else if(style==='Crop')lock(0,.45,.348,.83,.15,.15,hair);
- if(style==='Layered fringe'&&!cap){
-   for(let j=-3;j<=3;j++){
-     const curl=lock(j*.132,.45+.028*Math.cos(2*j),.385,.202,.27,.235,hair,.17*j-.35);
-     curl.rotation.x=.24;
-   }
-   lock(-.09,.63,.02,.76,.18,.65,hair,.06);
- }
- if(style==='High fade'){
-   lock(.015,.57,.1,.88,.29,.69,hair,.08);
-   for(let k=-2;k<=2;k++)lock(.153*k,.59+.018*k,.34,.186,.28,.26,hair,-.28);
  }
  if(accessory==='Studio headset'){
    lock(0,.76,0,1.14,.085,.16,'#28324c');
@@ -78,10 +63,6 @@ export function styleAvatar(config,n,head,torso,hair,shirt){
    lock(0,.129,.486,.112,.032,.04,accent);
  }
  if(style==='Twin buns')for(const k of [-1,1])lock(k*.435,.62,-.21,.41,.41,.38,hair,k*.42);
- if(style==='Side part'){
-   for(let i=0;i<4;i++)lock(-.32+i*.126,.43+.03*i,.37,.21,.25,.22,hair,-.48);
-   lock(.304,.46,.36,.27,.2,.22,hair,.44);
- }
  if(accessory==='Headphones'){
    lock(0,.765,-.06,1.12,.115,.21,'#222740');
    for(const k of [-1,1]){
@@ -120,6 +101,26 @@ export function styleAvatar(config,n,head,torso,hair,shirt){
    lock(0,.72,0,.98,.17,.92,'#f2b022');
    for(let j=-2;j<=2;j++)lock(j*.21,.83,.37,.13,j%2?.19:.29,.15,'#ffd357');
    lock(0,.76,.474,.12,.12,.05,accent,.78);
+ }
+ if(config.outfit==='Academy'||config.outfit==='Classic'){
+   const cream='#fff5da',ink='#25335a';
+   part(torso,0,.407,.305,.46,.44,.054,cream);
+   for(const k of [-1,1]){
+     part(torso,.234*k,.321,.35,.136,.62,.075,ink,-k*.48);
+     part(torso,.196*k,.321,.391,.026,.597,.016,accent,-k*.48);
+     part(torso,k*.315,-.32,.31,.295,.06,.06,ink,k*.09);
+   }
+   part(torso,0,.36,.363,.102,.32,.06,'#ae3545');
+   for(let i=0;i<3;i++)part(torso,0,-.07-i*.193,.324,.062,.062,.048,accent,.78);
+ }
+ if(config.outfit==='Festival'){
+   for(const k of [-1,1]){
+     part(torso,k*.16,.257,.345+k*.035,.17,.87,.064,'#163454',-k*.63);
+     part(torso,k*.16,.257,.39+k*.035,.044,.87,.02,accent,-k*.63);
+   }
+   part(torso,0,-.285,0,1.145,.25,.665,'#242238');
+   part(torso,0,-.285,0,1.16,.055,.678,accent);
+   return;
  }
  for(const k of [-1,1])part(torso,k*.145,.5,.338,.31,.12,.074,'#f6f3e8',k*.48);
  part(torso,.32,.17,.323,.2,.21,.064,accent,.785);

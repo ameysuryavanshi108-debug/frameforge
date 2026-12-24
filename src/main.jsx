@@ -265,18 +265,19 @@ function App({initial,replace,temporary,store,reset}){
      skinColor=config.skin;hairColor=config.hair;
      shirtColor=config.shirt||shirtColor;
      const group=new THREE.Group();group.position.set(x,0,z);group.scale.setScalar(scale);scene.add(group);
-     const part=(w,h,d,color,px,py,pz,materialOptions={})=>{const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color,...materialOptions}));mesh.position.set(px,py,pz);mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);return mesh;};
+     const soft=(w,h,d)=>new RoundedBoxGeometry(w,h,d,1,Math.min(.114,Math.min(w,h,d)*.35));
+     const part=(w,h,d,color,px,py,pz,materialOptions={})=>{const mesh=new THREE.Mesh(soft(w,h,d),new THREE.MeshStandardMaterial({color,...materialOptions}));mesh.position.set(px,py,pz);mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);return mesh;};
      // legs, torso, arms and square head
      const limb=(w,h,d,color,px,py,pz,kind='arm')=>{
        const pivot=new THREE.Group();pivot.position.set(px,py,pz);group.add(pivot);
        const upperLength=h*.54,lowerLength=h*.46;
-       const segment=(parent,width,length,depth,y)=>{const mesh=new THREE.Mesh(new THREE.BoxGeometry(width,length,depth),new THREE.MeshStandardMaterial({color}));mesh.position.y=y;mesh.castShadow=true;mesh.receiveShadow=true;parent.add(mesh);return mesh;};
+       const segment=(parent,width,length,depth,y)=>{const mesh=new THREE.Mesh(soft(width,length,depth),new THREE.MeshStandardMaterial({color}));mesh.position.y=y;mesh.castShadow=true;mesh.receiveShadow=true;parent.add(mesh);return mesh;};
        segment(pivot,w,upperLength,d,-upperLength/2);
        const elbow=new THREE.Group();elbow.position.y=-upperLength;pivot.add(elbow);
        const joint=new THREE.Mesh(new THREE.SphereGeometry(Math.min(w,d)*.53,10,8),new THREE.MeshStandardMaterial({color}));joint.castShadow=true;elbow.add(joint);
        segment(elbow,w*.88,lowerLength,d*.88,-lowerLength/2);
        const wrist=new THREE.Group();wrist.position.y=-lowerLength;elbow.add(wrist);
-       if(kind==='arm'){const hand=new THREE.Mesh(new THREE.BoxGeometry(w*.9,.27,d*.9),new THREE.MeshStandardMaterial({color:skinColor}));hand.position.y=-.1;hand.castShadow=true;wrist.add(hand);}
+       if(kind==='arm'){const hand=new THREE.Mesh(soft(w*.9,.27,d*.9),new THREE.MeshStandardMaterial({color:skinColor}));hand.position.y=-.1;hand.castShadow=true;wrist.add(hand);}
        else{const knee=new THREE.Mesh(new THREE.SphereGeometry(w*.48,10,8),new THREE.MeshStandardMaterial({color}));knee.castShadow=true;wrist.add(knee);}
        pivot.elbow=elbow;pivot.wrist=wrist;return pivot;
      };
@@ -320,15 +321,15 @@ function App({initial,replace,temporary,store,reset}){
      }
      if(config.outfit==='Pixel')for(let i=0;i<9;i+=2)torso.add(part(.22,.22,.1,config.accent||'#88efff',(i%3-1)*.23,.1-Math.floor(i/3)*.23,.38));
      const neck=part(.28,.32,.3,skinColor,0,2.38,0);
-     const leftArm=limb(.38,1.15,.42,shirtColor,-.77,2.18,0);
-     const rightArm=limb(.38,1.15,.42,shirtColor,.77,2.18,0);
+     const leftArm=limb(.38,1.15,.42,config.outfit==='Academy'?'#fff6df':shirtColor,-.77,2.18,0);
+     const rightArm=limb(.38,1.15,.42,config.outfit==='Academy'?'#fff6df':shirtColor,.77,2.18,0);
      // Pivoted head group lets the character glance and tilt naturally.
-     const headGroup=new THREE.Group();headGroup.position.set(0,2.75,0);group.add(headGroup);
+     const headGroup=new THREE.Group();headGroup.scale.setScalar(1.09);headGroup.position.set(0,2.75,0);group.add(headGroup);
      const headPart=(w,h,d,color,px,py,pz)=>{
-       const mesh=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),new THREE.MeshStandardMaterial({color}));
+       const mesh=new THREE.Mesh(soft(w,h,d),new THREE.MeshStandardMaterial({color}));
        mesh.position.set(px,py,pz);mesh.castShadow=true;mesh.receiveShadow=true;headGroup.add(mesh);return mesh;
      };
-     const face=new THREE.Mesh(new RoundedBoxGeometry(.84,.91,.8,2,.098),new THREE.MeshStandardMaterial({color:skinColor}));
+     const face=new THREE.Mesh(new RoundedBoxGeometry(.888,.92,.8,3,.182),new THREE.MeshStandardMaterial({color:skinColor}));
      face.castShadow=true;headGroup.add(face);
      // Hair and facial features are attached to the same pivot.
      styleAvatar(config,castIndex-1,headGroup,torso,hairColor,shirtColor);
@@ -337,40 +338,51 @@ function App({initial,replace,temporary,store,reset}){
        headPart(.98,.065,.54,shirtColor,0,.49,.46);
      }
      if(config.outfit==='Street')for(const side of [-1,1])headPart(.17,.38,.35,'#292d41',side*.47,.04,0);
-     const leftEye=headPart(.105,.15,.035,config.eyes||'#171717',-.19,.08,.435);
-     const rightEye=headPart(.105,.15,.035,config.eyes||'#171717',.19,.08,.435);
-     const mouth=headPart(.22,.045,.035,'#171717',0,-.19,.445);
+     const oval=(w,h,d,color,x,y,z)=>{
+       const mesh=headPart(w,h,d,color,x,y,z);
+       mesh.geometry.dispose();mesh.geometry=new THREE.SphereGeometry(1,14,10).scale(w/2,h/2,d/2);
+       return mesh;
+     };
+     const leftEye=oval(.112,.165,.037,config.eyes||'#171717',-.19,.065,.406);
+     const rightEye=oval(.112,.165,.037,config.eyes||'#171717',.19,.065,.406);
+     const mouth=oval(.22,.045,.035,'#171717',0,-.17,.405);
      // Separate curved smile line so happiness reads clearly at small video sizes.
      const smileCurve=new THREE.CatmullRomCurve3([
-       new THREE.Vector3(-.16,-.19,.455),new THREE.Vector3(-.09,-.23,.47),
-       new THREE.Vector3(0,-.25,.475),new THREE.Vector3(.09,-.23,.47),
-       new THREE.Vector3(.16,-.19,.455)
+       new THREE.Vector3(-.16,-.16,.407),new THREE.Vector3(-.09,-.215,.41),
+       new THREE.Vector3(0,-.235,.412),new THREE.Vector3(.09,-.215,.41),
+       new THREE.Vector3(.16,-.16,.407)
      ]);
      const smile=new THREE.Mesh(new THREE.TubeGeometry(smileCurve,18,.014,6,false),new THREE.MeshStandardMaterial({color:'#542323'}));
      smile.visible=false;headGroup.add(smile);
-     const leftBrow=headPart(.15,.035,.035,'#171717',-.19,.27,.44);
-     const rightBrow=headPart(.15,.035,.035,'#171717',.19,.27,.44);
+     const leftBrow=headPart(.15,.035,.035,'#171717',-.19,.27,.407);
+     const rightBrow=headPart(.15,.035,.035,'#171717',.19,.27,.407);
      // Each shoe inherits its ankle. The shirt details and shoulders follow the chest.
      for(const leg of [leftLeg,rightLeg]){
        const shoe=part(.55,.22,.72,'#20242c',0,.04,.06);
        leg.wrist.add(shoe);
+       shoe.add(part(.484,.139,.193,'#f8f1df',0,-.018,.266));
+       shoe.add(part(.303,.042,.084,config.accent||'#fff2ce',0,.106,.144));
        shoe.add(part(.56,.055,.73,'#edece1',0,-.093,0));
      }
      // Watch and jacket piping inherit the gesture and torso transforms.
      leftArm.wrist.add(part(.37,.115,.395,'#253446',0,.085,0));
      leftArm.wrist.add(part(.18,.15,.04,'#9addde',0,.085,.206,{roughness:.22}));
      const spine=new THREE.Group();spine.position.y=1.02;group.add(spine);
-     const trim=[part(.034,1.06,.025,'#eee9dc',0,1.63,.299),part(.26,.055,.04,'#253446',-.32,1.68,.34),part(.22,.24,.06,'#d0dae1',-.32,1.54,.31)];
+     const tailored=['Classic','Academy','Festival'].includes(config.outfit);
+     for(const arm of [leftArm,rightArm]){
+       arm.wrist.add(part(.36,.105,.397,config.accent||'#fff2ce',0,.053,0));
+     }
+     const trim=tailored?[]:[part(.034,1.06,.025,'#eee9dc',0,1.63,.299),part(.26,.055,.04,'#253446',-.32,1.68,.34),part(.22,.24,.06,'#d0dae1',-.32,1.54,.31)];
      part(1.02,.13,.6,'#26364d',0,1.02,0);
      for(const node of [torso,neck,leftArm,rightArm,headGroup,...trim]){
        spine.add(node);node.position.y-=1.02;
      }
      const earMat=new THREE.MeshStandardMaterial({color:skinColor});
-     for(const side of [-1,1]){const ear=new THREE.Mesh(new THREE.BoxGeometry(.13,.22,.18),earMat);ear.position.set(side*.44,0,0);ear.castShadow=true;headGroup.add(ear);}
+     for(const side of [-1,1]){const ear=new THREE.Mesh(soft(.13,.22,.18),earMat);ear.position.set(side*.44,0,0);ear.castShadow=true;headGroup.add(ear);}
      const glint=new THREE.MeshBasicMaterial({color:'#fffaf2'});
      for(const eye of [leftEye,rightEye]){
-       const dot=new THREE.Mesh(new THREE.BoxGeometry(.034,.039,.012),glint);
-       dot.position.set(-.017,.034,.021);eye.add(dot);
+       const dot=new THREE.Mesh(new THREE.SphereGeometry(.018,8,6),glint);
+       dot.position.set(-.017,.035,.017);eye.add(dot);
      }
      const tear=new THREE.Mesh(new THREE.SphereGeometry(.035,8,6),new THREE.MeshBasicMaterial({color:'#7dd8fc'}));
      tear.geometry.scale(.8,1.56,.65);tear.position.set(-.22,0,.441);tear.visible=false;headGroup.add(tear);
@@ -1067,7 +1079,7 @@ function App({initial,replace,temporary,store,reset}){
  };
  const voices=typeof speechSynthesis!=='undefined'?speechSynthesis.getVoices():[];
  return <div className="app">
-  <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">V13.2</span></div><div className="top-actions"><span className="saved"><span className="dot"/> {temporary?'Temporary':storageError?'Save failed':'Local autosave'}</span><button className="icon-btn" title="Settings" onClick={()=>{const panel=document.querySelector('.studio6');panel.open=true;panel.scrollIntoView({block:'center'});}}><Settings2 size={18}/></button><span className="avatar">F</span></div></header>
+  <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">V14.0</span></div><div className="top-actions"><span className="saved"><span className="dot"/> {temporary?'Temporary':storageError?'Save failed':'Local autosave'}</span><button className="icon-btn" title="Settings" onClick={()=>{const panel=document.querySelector('.studio6');panel.open=true;panel.scrollIntoView({block:'center'});}}><Settings2 size={18}/></button><span className="avatar">F</span></div></header>
   <main className="shell">
    <aside className="sidebar"><div className="side-label">WORKSPACE</div><button className="side-item active"><Film size={17}/> Video studio</button><button className="side-item" onClick={blank}><RotateCcw size={17}/> New project</button><div className="side-bottom"><div className="free-card"><Sparkles size={17}/><b>Free studio</b><p>Create story videos with tools already in your browser.</p><span>NO API KEY REQUIRED</span></div><div className="profile"><div className="avatar">F</div><div><b>My workspace</b><small>Local project</small></div><ChevronDown size={16}/></div></div></aside>
    <section className="content"><div className="page-head"><div><div className="eyebrow">FRAMEFORGE / DIRECTOR WORKSPACE</div><h1>Story studio</h1><p>Write dialogue, review continuity and direct the cast.</p></div><div className="head-actions"><button className="btn secondary" onClick={blank}><Plus size={16}/> New</button><button className="btn primary" onClick={rebuild}><WandSparkles size={16}/> Generate scenes</button></div></div>

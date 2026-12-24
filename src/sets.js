@@ -17,7 +17,101 @@ export function buildSet(id){
  const cone=(...args)=>item('cone',...args),lit=(...args)=>item('lit',...args);
  const floor=(color,size=150)=>box(0,-.3,0,size,.6,size,color);
  const mountain=(x,z,h,c)=>cone(x,h/2,z,h*1.55,h,h*1.25,c);
- if(id==='aquarium'){
+ if(id==='market'){
+   floor('#bcbec6');
+   for(let i=-8;i<=8;i++)for(let j=-5;j<=6;j++)
+     box(i*1.5,.004,j*1.5,1.48,.012,1.48,(i+j)%2?'#e6eee9':'#f8f4e9');
+   box(0,4,-10,48,10,.5,'#ffebd2');
+   box(0,8,0,48,.4,32,'#d3d7df');
+   for(let i=-3;i<=3;i++)lit(i*3,7.74,0,.48,.1,29,'#fff9ef');
+   const labels=['#ec4261','#ffb13f','#5077cb','#54b880','#ac579e','#37b5c8'];
+   for(let bay=-3;bay<=3;bay++){
+     const x=bay*4.1;
+     box(x,2.54,-7.9,4.04,5,.64,'#264252');
+     box(x,5.29,-7.6,4.04,.85,.95,bay%2?'#1a998f':'#eb6353');
+     for(let n=-1;n<=1;n++)lit(x+n*.51,5.29,-7.11,.29,.29,.05,'#fff2cd',.785);
+     for(let j=0;j<5;j++){
+       const y=j*.88+.38;
+       box(x,y,-7.4,4.06,.15,1.15,'#fff0dc');
+       lit(x,y,-6.81,3.99,.052,.03,'#ffc95e');
+       for(let k=0;k<8;k++){
+         const px=x-1.7+.484*k,h=.54+.19*rand();
+         box(px,y+.08+h/2,-7.22,.433,h,.48,labels[(Math.floor(k/3)+bay+6+j*2)%6]);
+         box(px,y+.39,-6.967,.29,.151,.022,'#fff5db');
+       }
+     }
+   }
+   for(const k of [-1,1]){
+     box(k*8,1.05,-2,3,2.1,5,'#267c71');
+     box(k*8,2.17,-2,3.2,.23,5.2,'#edc581');
+     for(let j=0;j<50;j++)rock(k*(6.74+rand()*2.49),2.38+rand()*.24,rand()*4.6-4.3,.55,.55,.55,['#f04e38','#ffd245','#98ca46'][j%3]);
+   }
+ }else if(id==='village'){
+   floor('#b8a391');
+   const cream='#ffebbc',wood='#633e39',blue='#354785';
+   for(let j=-18;j<15;j++)for(let i=-6;i<=6;i++)
+     box(i*1.53+(j%2)*.75,.003,j*.86,1.5,.014,.83,['#c8b6a4','#ddc9ac','#cebba9'][Math.floor(rand()*3)]);
+   box(0,5,-24,39,10,3,cream);
+   for(let i=-10;i<=10;i++)box(i*1.86,10.53,-24,1,1.2,3,cream);
+   for(const x of [-12,-5,0,5,12]){
+     const h=x===0?17:Math.abs(x)===5?13:15;
+     box(x,h/2,-22,4,h,4,'#fff2da');
+     for(const y of [h-4,h-.4])box(x,y,-22,4.51,.44,4.51,'#d9ad73');
+     cone(x,h+3,-22,6.48,7,6.48,blue);
+     box(x,h+7,-22,.12,2,.12,wood);
+     box(x+.88,h+7.4,-22,1.76,.89,.12,'#e24453');
+     for(const k of [-1,1])box(x+k*.77,h-2.2,-19.96,.61,2,.17,'#467795');
+   }
+   box(0,3,-19.8,4.5,6,.6,wood);
+   rock(0,5.95,-19.8,4.55,4,1,wood);
+   // Recessed gate, brass studs and flags read even in a narrow portrait shot.
+   for(let j=0;j<15;j++){
+     const a=j*Math.PI/14;
+     box(2.51*Math.cos(a),5.94+2.29*Math.sin(a),-19.15,.5,.55,.58,j%2?'#dfb58b':cream,a);
+   }
+   for(let i=-4;i<=4;i++){
+     const h=5.94+1.98*Math.sqrt(1-(i/4.5)**2);
+     box(i*.489,h/2,-19.22,.456,h,.26,i%2?'#924d37':'#a85c3e');
+   }
+   for(const k of [-1,1]){
+     box(k*2.51,2.97,-19.15,.51,5.94,.58,cream);
+     box(k*5.02,6.37,-19.73,1.87,4.85,.16,'#cb354d');
+     box(k*5.02,6.62,-19.61,.95,.95,.11,'#ffcd57',.785);
+     for(const y of [1.2,4.64]){
+       box(k*1.21,y,-19,1.95,.24,.23,'#3f3441');
+       for(let i=1;i<=3;i++)lit(k*i*.61,y,-18.86,.101,.101,.06,'#ffda79');
+     }
+   }
+   for(const k of [-1,1])for(let i=0;i<3;i++){
+     const x=k*(8+i*1.4),z=-6-i*5,h=8+i%2*2;
+     box(x,h/2,z,6,h,4,cream);
+     for(const y of [.42,4,h-.15])box(x,y,z,6.16,.26,4.16,wood);
+     for(const s of [-1,1]){
+       box(x+s*2.83,h/2,z+2,.27,h,.28,wood);
+       box(x+s*1.49,h+1.18,z,4.39,.33,5,i%2?blue:'#ac4434',-s*.72);
+       box(x+s*1.43,5.88,z+2,1.61,2.35,.22,wood);
+       for(const t of [-1,1])lit(x+s*1.43+t*.35,5.88,z+2.12,.57,2,.08,'#ffe397');
+     }
+     box(x,1.66,z+2,3.7,3.33,.29,'#365268');
+     for(let j=-1;j<=1;j++){
+       box(x-k*3.08,h/2,z+j*1.88,.23,h,.18,wood);
+       if(j!==0){
+         box(x-k*3.09,5.91,z+j*.88,.22,2.18,1.31,wood);
+         lit(x-k*3.22,5.91,z+j*.88,.061,1.83,.98,'#ffd486');
+         box(x-k*3.29,5.91,z+j*.88,.09,.13,1.18,wood);
+         box(x-k*3.29,5.91,z+j*.88,.09,1.93,.09,wood);
+       }
+     }
+     for(let j=-4;j<=4;j++)box(x-k*3.49,3.6,z+j*.46,1.32,.22,.46,j%2?cream:'#de5a37');
+     for(let j=-5;j<=5;j++)box(x+j*.51,3.58,z+2.59,.51,.24,1.82,j%2?cream:'#de5a37');
+     for(let j=-2;j<=2;j++)rock(x+j,1,z+2.77,1.42,1.83,1.4,'#579252');
+   }
+   for(let i=-10;i<=10;i++){
+     const y=7+.022*i*i;
+     box(i*.88,y,-9,.93,.065,.08,wood,i*.05);
+     if(i%2)cone(i*.88,y-.43,-9,.85,.92,.115,i%3?'#ef5160':'#ffc34b',Math.PI);
+   }
+ }else if(id==='aquarium'){
    floor('#163052');
    for(let j=-12;j<=12;j++){
      box(2*j,.002,0,1.96,.012,20,'#27435d');
