@@ -49,6 +49,16 @@ export function sculptHair(head,style,color,hat){
  const g=new T.BufferGeometry();
  g.setAttribute('position',new T.Float32BufferAttribute(positions,3));
  g.setAttribute('color',new T.Float32BufferAttribute(colors,3));
+ // Relative tip displacement keeps roots anchored, including under hats.
+ const lateral=[],lift=[];
+ for(let i=0;i<positions.length/3;i++){
+   const f=(Math.floor(i/sides)%(steps+1))/steps;
+   const flex=f*f*(hat?.28:short?.4:long?1.14:.86);
+   lateral.push(.074*flex,0,0);
+   lift.push(0,.056*flex,positions[i*3+2]<0?-.088*flex:.023*flex);
+ }
+ g.morphTargetsRelative=true;
+ g.morphAttributes.position=[lateral,lift].map(data=>new T.Float32BufferAttribute(data,3));
  g.setIndex(indices);g.computeVertexNormals();
  const hair=new T.Mesh(g,new T.MeshStandardMaterial({vertexColors:true,roughness:.48}));
  hair.name='Sculpted hair';hair.castShadow=true;head.add(hair);

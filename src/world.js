@@ -1,5 +1,5 @@
 import * as T from 'three';
-export const objects=['Cottage','Tower','Pine','Gate','Chest','Beacon','Bench','Crystal','Switch','Crate','Windmill','Lever'];
+export const objects=['Cottage','Tower','Pine','Gate','Chest','Beacon','Bench','Crystal','Switch','Crate','Windmill','Lever','Mailbox','Lantern'];
 function make(type,color){
  const root=new T.Group();
  const box=(x,y,z,w,h,d,c=color,parent=root)=>{
@@ -23,6 +23,27 @@ function make(type,color){
      const m=new T.Mesh(new T.ConeGeometry(1.75-j*.31,2.6,9),new T.MeshStandardMaterial({color}));
      m.position.y=2.35+j;root.add(m);
    }
+ }else if(type==='Mailbox'){
+   box(0,.91,0,.27,1.82,.27,wood);
+   box(0,1.72,0,1.29,.13,1.13,trim);
+   box(0,2.17,0,1.22,.83,1,color);
+   box(0,2.17,.51,1.11,.72,.04,ink);
+   const flap=new T.Group();flap.position.set(0,1.82,.57);root.add(flap);
+   box(0,.36,0,1.1,.72,.07,color,flap);
+   box(0,.58,.06,.34,.09,.08,trim,flap);
+   const letter=box(0,2.15,.54,.79,.45,.035,'#fff9e6');
+   box(.25,.105,.023,.13,.13,.02,'#e84a42',letter);
+   animate=u=>{flap.rotation.x=1.53*u;letter.position.y=2.15+.21*u;letter.position.z=.54+.26*u*u;};
+ }else if(type==='Lantern'){
+   box(0,1,0,.24,2,.24,ink);
+   box(0,.17,0,.77,.34,.77,ink);
+   const pane=box(0,2.62,0,.91,1.21,.91,color);
+   pane.material.emissive.set('#ffae3d');
+   for(const y of [2,3.24])box(0,y,0,1.16,.14,1.16,ink);
+   for(const x of [-.46,.46])for(const z of [-.46,.46])box(x,2.6,z,.081,1.21,.081,ink);
+   box(0,3.43,0,.73,.28,.73,trim);
+   box(0,1.82,.19,.24,.25,.16,color);
+   animate=(u,time)=>{pane.material.emissiveIntensity=u*(1.85+.16*Math.sin(time*6)+.09*Math.sin(time*11));};
  }else if(type==='Lever'){
    box(0,.85,0,.75,1.7,.65,ink);
    box(0,1.68,0,.96,.15,.78,trim);

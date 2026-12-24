@@ -97,6 +97,8 @@ export function stageDirections(scene){
  const t=(scene.direction||scene.text).toLowerCase().replace(/^(blue|red|green|yellow|purple)\s*:.*$/,'').replace(/["“][^"”]*["”]/g,'');
  const props=[];
  for(const [pattern,type,x,z,color] of [
+   [/\bopen(?:s|ed|ing)? (?:the |a )?mailbox\b/,'Mailbox',.04,.42,'#d84b44'],
+   [/\b(?:lights?|lit|turn(?:s|ed)? on) (?:the |a )?lantern\b/,'Lantern',.12,.83,'#ffd080'],
    [/\b(?:pulls?|pulled|pulling|flips?|flipped) (?:the |a )?lever\b/,'Lever',-.48,.95,'#ff813e'],
    [/\b(?:press(?:es|ed|ing)?|push(?:es|ed|ing)?|flip(?:s|ped|ping)?) (?:the |a )?(?:button|switch)\b/,'Switch',.45,1,'#f94555'],
    [/\bopen(?:s|ed|ing)? (?:the |a )?(?:treasure )?chest\b/,'Chest',.45,1,'#955a39'],
@@ -106,7 +108,7 @@ export function stageDirections(scene){
  ]){
    const match=pattern.exec(t);
    if(match&&!/\b(?:never|not|didn't|doesn't|won't|don't)\s*$/.test(t.slice(0,match.index)))
-     props.push({type,x,z,color,angle:0,size:1,...(type==='Lever'?{autoTrigger:true}:{}),trigger:Math.min(.8,.18+.66*match.index/t.length)});
+     props.push({type,x,z,color,angle:type==='Mailbox'?-43:0,size:1,...(type==='Lever'?{autoTrigger:true}:{}),trigger:Math.min(.8,.18+.66*match.index/t.length)});
  }
  return props.length?{...scene,props}:scene;
 }

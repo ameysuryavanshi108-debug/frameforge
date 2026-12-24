@@ -56,12 +56,12 @@ export function Tools7({store,location,scene,locked,edit,all,scrub,seek,shorts,t
  <fieldset disabled={locked}>
  {tab==='World'?<>
  <Choices label="Set piece" options={objects} value={kind} onChange={pick}/>
- <button disabled={props.length>=16} onClick={()=>{select(props.length);edit({props:[...props,{type:kind,x:(props.length%5-2)*1.8,z:['Chest','Crystal','Bench'].includes(kind)?1:-5,size:1,angle:0,color:kind==='Pine'?'#379971':'#ed955b',trigger:-1}]})}}>Add to scene</button>
+ <button disabled={props.length>=16} onClick={()=>{select(props.length);edit({props:[...props,{type:kind,x:(props.length%5-2)*1.8,z:['Chest','Crystal','Bench','Mailbox','Lantern'].includes(kind)?1:-5,size:1,angle:0,color:kind==='Pine'?'#379971':'#ed955b',trigger:-1}]})}}>Add to scene</button>
  {prop&&<>
  <label>Selected object<select value={index} onChange={e=>select(+e.target.value)}>{props.map((p,i)=><option key={i} value={i}>{i+1} · {p.type}</option>)}</select></label>
  <label>Paint<input type="color" value={prop.color} onChange={e=>patch({color:e.target.value})}/></label>
  {['x','z','size','angle'].map((k,i)=><Slider key={k} label={['Horizontal','Depth','Size','Rotation'][i]} value={prop[k]} min={[-14,-15,.25,-180][i]} max={[14,6,3,180][i]} step={i===3?5:.1} update={v=>patch({[k]:v})}/>)}
- {['Gate','Beacon','Chest','Crystal','Switch','Lever'].includes(prop.type)&&<>
+ {['Gate','Beacon','Chest','Crystal','Switch','Lever','Mailbox','Lantern'].includes(prop.type)&&<>
  <button onClick={()=>patch({autoTrigger:false,trigger:Math.min(.86,time)})}>Animate here</button>
  <button onClick={()=>patch({autoTrigger:false,trigger:-1})}>{prop.trigger<0?'Inactive':'Clear at '+(prop.trigger*scene.duration).toFixed(1)+'s'}</button></>}
  <button onClick={()=>edit({props:props.filter((_,i)=>i!==index)})}>Remove object</button>

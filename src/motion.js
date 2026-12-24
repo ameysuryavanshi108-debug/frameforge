@@ -1,5 +1,6 @@
 import {acting} from './acting.js';
 import {paired,limitPath} from './performance.js';
+import {secondary} from './craft.js';
 import {extraLocations} from './locations.js';
 // Compile once per edit. Runtime sampling never searches the script or simulates earlier frames.
 export const ids=['lead','other','extra0','extra1','extra2'];
@@ -302,6 +303,12 @@ export function poseRig(rig,state,time,index,ground,receiving=0){
  rig.headGroup.rotation.x+=.075*stress-.032*gait*wave;
  rig.headGroup.rotation.z-=.052*stress;
  const pulse=Math.sin(2*Math.PI*u);
+ const gesture=['talk','wave','point'].includes(action)?w*pulse:0;
+ secondary(rig,time,index,phase,gait,speedMix,jump,gesture);
+ rig.spine.rotation.y+=.082*gesture;
+ rig.headGroup.rotation.x-=.045*gesture+.022*gait*Math.sin(phase*4*Math.PI-.45);
+ rig.spine.rotation.x+=.035*gait*Math.sin(phase*4*Math.PI);
+
  for(const side of [-1,1]){
    const leg=side<0?rig.leftLeg:rig.rightLeg,arm=side<0?rig.leftArm:rig.rightArm;
    const cycle=(phase+(side<0?.5:0))%1,stance=mix(.58,.37,speedMix);
@@ -318,7 +325,7 @@ export function poseRig(rig,state,time,index,ground,receiving=0){
      thigh+=kick;knee+=Math.max(0,kick);
    }
    leg.rotation.x=thigh;leg.elbow.rotation.x=knee;
-   leg.wrist.rotation.x=-thigh-knee+gait*.32*Math.sin(Math.PI*lift);
+   leg.wrist.rotation.x=-thigh-knee+gait*Math.sin(Math.PI*lift)*(.28+.17*speedMix+.24*Math.cos(Math.PI*lift));
    let shoulder=side*Math.cos((phase-.02)*Math.PI*2)*gait*(mix(.48,.88,speedMix))-jump*2.45;
    let spread=side*(.045+jump*.33),elbow=-.09-gait*(mix(.22,1.04,speedMix));
    spread+=side*(cheer*(2.44+.22*Math.sin(6*Math.PI*u))+shrug*.62+Math.abs(groove)*.57);
@@ -333,9 +340,9 @@ export function poseRig(rig,state,time,index,ground,receiving=0){
    if(action==='salute'&&side===1){spread+=1.55*w;shoulder-=w*.86;elbow-=w*1.9;}
    if(action==='think'&&side===1){shoulder-=.81*w;elbow-=1.94*w;spread-=.38*w;}
    if(action==='stretch'){spread+=side*w*2.79;elbow-=w*.19;}
-   if(action==='wave'&&side===1){shoulder-=.38*w;spread+=w*(2.48+.33*Math.sin(6*Math.PI*u));elbow-=w*.49;}
+   if(action==='wave'&&side===1){shoulder-=.38*w;spread+=w*(2.48+.33*Math.sin(6*Math.PI*u));elbow-=w*(.49+.18*Math.sin(6*Math.PI*u-.58));}
    if(action==='point'&&side===1){shoulder-=w*1.54;spread-=w*.22;}
-   if(action==='talk'){shoulder-=w*(.48+side*.32*pulse);elbow-=w*(.8+.24*Math.cos(4*Math.PI*u));spread+=side*.19*w;}
+   if(action==='talk'){shoulder-=w*(.48+side*.32*pulse);elbow-=w*(.8+.24*Math.cos(4*Math.PI*u));spread+=side*w*(.19+.12*Math.sin(4*Math.PI*u+side));}
    if(action==='clap'){shoulder-=w*1.1;spread-=side*w*(.40+.24*Math.cos(6*Math.PI*u));elbow-=w*.72;}
    if(action==='pass'&&e.basket){
      const push=Math.sin(Math.PI*clamp((u-.16)/.39));
@@ -353,7 +360,8 @@ export function poseRig(rig,state,time,index,ground,receiving=0){
    const follow=Math.sin(phase*2*Math.PI-.65)*side*gait;
    elbow+=follow*(mix(.11,.19,speedMix));
    arm.wrist.rotation.z=side*(action==='wave'&&side===1?w*.36*Math.sin(6*Math.PI*u-.6):stress*.18);
-   arm.wrist.rotation.x=follow*.15;
+   arm.wrist.rotation.x=follow*.15+(action==='talk'?w*.21*Math.sin(4*Math.PI*u-.7+side):0);
+   if(action==='point'&&side===1)elbow-=.43*w*(1-ease(u/.46));
    arm.elbow.rotation.set(0,0,0);arm.wrist.rotation.y=0;
    arm.rotation.set(shoulder,0,spread,'XZY');arm.elbow.rotation.x=elbow;
  }

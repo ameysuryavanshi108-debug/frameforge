@@ -73,6 +73,23 @@ export function createCinema(scene,ambient,sun,road,grass,mobile){
    new T.MeshBasicMaterial({side:T.BackSide,depthWrite:false,fog:false}));
  dome.renderOrder=10;scene.add(dome);
  const glass=new T.MeshStandardMaterial({color:'#83c6e2',roughness:.23,metalness:.12});
+ // Sample the existing panorama along the view reflection. No cube cameras.
+ const sky={value:null},ripples={value:0};
+ const pool=new T.MeshStandardMaterial({color:'#359cb2',roughness:.21});
+ for(const surface of [glass,pool]){
+   const water=surface===pool;
+   surface.customProgramCacheKey=()=>water?'park-pool':'town-glass';
+   surface.onBeforeCompile=shader=>{
+     Object.assign(shader.uniforms,{sky,ripples});
+     shader.fragmentShader='uniform sampler2D sky; uniform float ripples;\n'+shader.fragmentShader.replace('#include <opaque_fragment>',`
+       vec3 envRay=inverseTransformDirection(reflect(-normalize(vViewPosition),normal),viewMatrix);
+       ${water?'envRay.xz+=.06*sin(vViewPosition.xy*11.+ripples*2.);':''}
+       vec3 horizon=texture2D(sky,equirectUv(normalize(envRay))).rgb;
+       float edgeLight=pow(1.-clamp(dot(normalize(vViewPosition),normal),0.,1.),3.);
+       outgoingLight=mix(outgoingLight,horizon,.17+.43*edgeLight);
+       #include <opaque_fragment>`);
+   };
+ }
  const rim=new T.DirectionalLight('#c3e7ff',.6);scene.add(rim);rim.target=sun.target;
  const keyLight=new T.PointLight(0xffcf95,0,14,2);scene.add(keyLight,sun.target);
  sun.shadow.camera.left=sun.shadow.camera.bottom=-20;
@@ -136,6 +153,26 @@ export function createCinema(scene,ambient,sun,road,grass,mobile){
    for(const side of [-1,1])block(-68+side,3,58.54,.34,3.51,.28,'#447578');
    block(-68,3,58.54,.07,3,.09,'#fffaf0');
    for(let i=0;i<4;i++)block(-67,3.7-i*.37,-71.68,2.4-i*.32,.045,.05,'#dbe6ce');
+   // A distant skyline, with staggered roofs behind the park tree line.
+   for(let j=-5;j<=5;j++){
+     const x=37+j*7.3,z=-73-5*Math.cos(j*2),h=11+5*Math.sin(j*4.6);
+     block(x,h/2,z,7,h,7,['#7c95b0','#a6b7c6','#cba892'][(j+6)%3]);
+     block(x,h+.29,z,7.15,.58,7.18,'#53647c');
+     block(x+1,h+.95,z,2.8,1.2,3,'#7b869b');
+     for(let y=2;y<h-1;y+=2.4)for(let i=-1;i<=1;i++)
+       block(x+i*2,y,z+3.55,1.1,1.47,.16,'#49647b');
+   }
+   // Recessed planters and flower beds share the town trim batch.
+   for(const x of [33,47])for(const z of [-37,-45]){
+     block(x,.46,z,4.6,.54,1.25,'#b77a56');
+     block(x,.74,z,4.74,.14,1.38,'#ffd89f');
+     block(x,.85,z,4.5,.19,1.13,'#38785a');
+     for(let j=0;j<21;j++){
+       const px=x-2+(j%7)*.65,pz=z+.34*(Math.floor(j/7)-1),h=.3+.16*Math.sin(3*j+x);
+       block(px,.94+h/2,pz,.05,h,.05,'#56883c');
+       block(px,.94+h,pz,.24,.21,.24,['#ff715e','#ffc840','#f6e7ed'][j%3]);
+     }
+   }
    // One draw call for repeated non-animated town trim.
    const batch=new T.InstancedMesh(new T.BoxGeometry(),new T.MeshStandardMaterial(),details.length);
    const matrix=new T.Matrix4();
@@ -144,6 +181,15 @@ export function createCinema(scene,ambient,sun,road,grass,mobile){
      batch.setColorAt(i,new T.Color(color));
    });
    batch.receiveShadow=true;scene.add(batch);
+   const crowns=new T.InstancedMesh(new T.IcosahedronGeometry(1,1),new T.MeshStandardMaterial({roughness:.94}),54);
+   for(let i=0;i<54;i++){
+     const j=Math.floor(i/3),k=i%3;
+     const r=2.8+.7*Math.sin(j*1.8);
+     crowns.setMatrixAt(i,matrix.makeScale(r,r*(k===1?1.48:.9),r).setPosition(
+       9+j*3.84+k*1.5,1.8+(k===1?1.8:0),-58+Math.cos(j*1.4)*1.28));
+     crowns.setColorAt(i,new T.Color(['#3e8154','#69a758','#518f4f'][k]));
+   }
+   crowns.receiveShadow=true;scene.add(crowns);
  }
  let previous='',inside=false;
  function update(light,location,bulb,style="Natural"){
@@ -155,6 +201,7 @@ export function createCinema(scene,ambient,sun,road,grass,mobile){
    const [, ,horizon,,fill,key,amb,power]=palettes[light]||palettes.day;
    const night=light==='night';
    dome.material.map=skies[light]??=skyTexture(palettes[light]?light:'day',mobile?1024:2048);
+   sky.value=dome.material.map;
    scene.background.set(horizon);scene.fog.color.set(horizon);
    scene.fog.near=night?24:45;scene.fog.far=night?98:132;
    ambient.color.set(indoor?'#ffebd7':fill);ambient.intensity=indoor?1.85:amb;
@@ -174,6 +221,8 @@ export function createCinema(scene,ambient,sun,road,grass,mobile){
    }else if(soft){
      ambient.intensity*=1.26;sun.intensity*=.58;keyLight.intensity*=.86;
    }
+   if(location==='park'&&light==='sunset')rim.intensity*=1.38;
+   if(night&&!indoor){rim.intensity*=1.21;keyLight.color.set('#ffdfb5');}
    glass.emissive.set(night?'#ffbd64':'#ff985a');
    glass.emissiveIntensity=night?1.25:light==='sunset'?.43:0;
    glass.color.set(night?'#443346':'#83c6e2');
@@ -191,7 +240,7 @@ export function createCinema(scene,ambient,sun,road,grass,mobile){
    sun.position.copy(sun.target);
    sun.position.x-=32;sun.position.y+=light==='sunset'?24:54;sun.position.z+=32;
  }
- return {glass,facade,furnish,update,frame,dispose(){
+ return {glass,pool,ripples,facade,furnish,update,frame,dispose(){
    for(const map of [...maps,...Object.values(skies)])map.dispose();
    sun.shadow.dispose();
  }};

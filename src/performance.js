@@ -46,7 +46,7 @@ export function greet(cast,states,ground){
 // Sweep the actor centre against expanded, rotated footprints. Evaluated
 // during compilation, so a long stride cannot skip a narrow obstacle.
 const bounds={Cottage:[2.5,2],Tower:[2.5,2],Pine:[.28,.28],Bench:[1.5,.52],Chest:[.8,.5],
- Beacon:[.16,.16],Gate:[2.16,.24],Lever:[.4,.34],Switch:[.48,.4],Windmill:[.4,.4],Crate:[.7,.7]};
+ Mailbox:[.61,.58],Lantern:[.46,.46],Beacon:[.16,.16],Gate:[2.16,.24],Lever:[.4,.34],Switch:[.48,.4],Windmill:[.4,.4],Crate:[.7,.7]};
 export function limitPath(from,to,anchor,props,start,end,duration){
  let limit=1;
  for(const p of props||[]){
