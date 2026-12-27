@@ -90,6 +90,7 @@ export function titleCard(ctx,scene,t){
  ctx.restore();
 }
 
+import {scriptItems} from './catalog.js';
 // Only create props for explicit stage directions. Dialogue is never a trigger.
 export function stageDirections(scene){
  if(scene.props?.length)return scene;
@@ -110,5 +111,6 @@ export function stageDirections(scene){
    if(match&&!/\b(?:never|not|didn't|doesn't|won't|don't)\s*$/.test(t.slice(0,match.index)))
      props.push({type,x,z,color,angle:type==='Mailbox'?-43:0,size:1,...(type==='Lever'?{autoTrigger:true}:{}),trigger:Math.min(.8,.18+.66*match.index/t.length)});
  }
- return props.length?{...scene,props}:scene;
+ props.push(...scriptItems(t));
+ return props.length?{...scene,props:props.slice(0,16)}:scene;
 }

@@ -1,4 +1,5 @@
 import React,{useState,useEffect} from 'react';
+import {catalogue,newItem,portable,motionTypes,edible,drinkable} from './catalog.js';
 import {objects} from './world.js';
 import {keyed,sampleKeys} from './director.js';
 import {names} from './motion.js';
@@ -39,13 +40,13 @@ function Choices({label,value,options,onChange}){
 function Slider({label,value,min,max,step=.1,update}){
  return <label>{label} · {Number(value.toFixed(2))}<input aria-label={label} type="range" min={min} max={max} step={step} value={value} onChange={e=>update(+e.target.value)}/></label>;
 }
-export function Tools7({store,location,scene,locked,edit,all,scrub,seek,shorts,toggle}){
+export function Tools7({store,location,resolved,scene,locked,edit,all,scrub,seek,shorts,toggle}){
  const [sets,saveSets]=useState(()=>{try{return JSON.parse(store.getItem('ff-sets-7')||'[]')}catch{return []}});
  const [setName,nameSet]=useState('');
  const storeSets=next=>{try{store.setItem('ff-sets-7',JSON.stringify(next));saveSets(next);nameSet('');}catch{alert('Set could not be saved. Check browser storage.');}};
- const [tab,setTab]=useState('World'),[selected,select]=useState(0),[track,setTrack]=useState('Camera'),[kind,pick]=useState('Cottage');
+ const [tab,setTab]=useState('World'),[selected,select]=useState(0),[track,setTrack]=useState('Camera'),[kind,pick]=useState('Phone');
  useEffect(()=>select(0),[scene.id]);
- const props=scene.props||[],index=Math.min(selected,props.length-1),prop=props[index];
+ const props=(scene.props||[]).map((p,i)=>p.inferred&&resolved?.[i]?.type===p.type?resolved[i]:p),index=Math.min(selected,props.length-1),prop=props[index];
  const patch=data=>edit({props:props.map((p,i)=>i===index?{...p,...data}:p)});
  const time=Math.min(1,scrub/scene.duration),keys=scene.keys||{},lane=keys[track]||[];
  const values=sampleKeys(lane,time);
@@ -56,12 +57,16 @@ export function Tools7({store,location,scene,locked,edit,all,scrub,seek,shorts,t
  <fieldset disabled={locked}>
  {tab==='World'?<>
  <Choices label="Set piece" options={objects} value={kind} onChange={pick}/>
- <button disabled={props.length>=16} onClick={()=>{select(props.length);edit({props:[...props,{type:kind,x:(props.length%5-2)*1.8,z:['Chest','Crystal','Bench','Mailbox','Lantern'].includes(kind)?1:-5,size:1,angle:0,color:kind==='Pine'?'#379971':'#ed955b',trigger:-1}]})}}>Add to scene</button>
+ <button disabled={props.length>=16} onClick={()=>{select(props.length);edit({props:[...props,Object.hasOwn(catalogue,kind)?newItem(kind,props.length):{type:kind,x:(props.length%5-2)*1.8,z:['Chest','Crystal','Bench','Mailbox','Lantern'].includes(kind)?1:-5,size:1,angle:0,color:kind==='Pine'?'#379971':'#ed955b',trigger:-1}]})}}>Add to scene</button>
  {prop&&<>
  <label>Selected object<select value={index} onChange={e=>select(+e.target.value)}>{props.map((p,i)=><option key={i} value={i}>{i+1} · {p.type}</option>)}</select></label>
+ {portable(prop.type)&&<label>Placement<select aria-label="Placement" value={prop.owner??''} onChange={e=>patch({owner:e.target.value===''?null:Number(e.target.value),inferred:false,use:'hold',trigger:-1})}>
+ <option value="">In scene</option>{names.map((name,i)=><option key={name} value={i} disabled={props.some((p,j)=>j!==index&&p.owner===i)}>{name} · right hand</option>)}</select></label>}
+ {Number.isInteger(prop.owner)&&(prop.type==='Phone'||drinkable(prop.type)||edible(prop.type))&&<label>Action<select aria-label="Prop action" value={prop.use||'hold'} onChange={e=>patch({use:e.target.value,inferred:false})}><option value="hold">Hold</option>{prop.type==='Phone'?<option value="call">Phone call</option>:edible(prop.type)?<option value="eat">Eat</option>:<option value="sip">Drink</option>}</select></label>}
  <label>Paint<input type="color" value={prop.color} onChange={e=>patch({color:e.target.value})}/></label>
- {['x','z','size','angle'].map((k,i)=><Slider key={k} label={['Horizontal','Depth','Size','Rotation'][i]} value={prop[k]} min={[-14,-15,.25,-180][i]} max={[14,6,3,180][i]} step={i===3?5:.1} update={v=>patch({[k]:v})}/>)}
- {['Gate','Beacon','Chest','Crystal','Switch','Lever','Mailbox','Lantern'].includes(prop.type)&&<>
+ {['x','z','size','angle'].map((k,i)=>Number.isInteger(prop.owner)&&i<2?null:<Slider key={k} label={['Horizontal','Depth','Size','Rotation'][i]} value={prop[k]} min={[-14,-15,.25,-180][i]} max={[14,6,3,180][i]} step={i===3?5:.1} update={v=>patch({[k]:v})}/>)}
+ {Object.hasOwn(catalogue,prop.type)&&!Number.isInteger(prop.owner)&&<Slider label="Height" min={0} max={10} value={prop.height||0} update={height=>patch({height})}/>}
+ {!(Number.isInteger(prop.owner)&&['Ball','Football','Basketball'].includes(prop.type))&&[...motionTypes,'Gate','Beacon','Chest','Crystal','Switch','Lever','Mailbox','Lantern'].includes(prop.type)&&<>
  <button onClick={()=>patch({autoTrigger:false,trigger:Math.min(.86,time)})}>Animate here</button>
  <button onClick={()=>patch({autoTrigger:false,trigger:-1})}>{prop.trigger<0?'Inactive':'Clear at '+(prop.trigger*scene.duration).toFixed(1)+'s'}</button></>}
  <button onClick={()=>edit({props:props.filter((_,i)=>i!==index)})}>Remove object</button>

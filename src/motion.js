@@ -43,6 +43,7 @@ const defaultTarget=id=>id==='lead'?'other':'lead';
 
 export function parse(text,duration=4){
  const input=text.toLowerCase()
+  .replace(/\b(train|plane|airplane|aeroplane|car|jet|taxi) (?:passes|passed|passing)\b/g,'$1 moves')
   .replace(/\b(?:pulls?|pulled|pulling|flips?|flipped) (?:the |a )?lever\b/g,'pulllever')
   .replace(/\b(?:burst|bursts|broke) (?:out laughing|into laughter)\b/g,'laughed')
   .replace(/\b(?:burst|bursts|broke) into tears\b/g,'cried')

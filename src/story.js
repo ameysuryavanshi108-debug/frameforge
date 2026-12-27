@@ -1,3 +1,4 @@
+import {scriptItems,catalogue} from './catalog.js';
 import {actionMood} from './acting.js';
 import {parse,resolveActions,compile,ids,names,sports} from './motion.js';
 import {inferLocation,extraLocations} from './locations.js';
@@ -126,6 +127,14 @@ function castList(scenes,settings){
    const n=ids.findIndex((_,i)=>!used.has(i));
    if(n<0)continue;
    lookup.set(key.toLowerCase(),n);used.add(n);cast[n]=key;
+ }
+ // Names from the spoken cast take priority over names used only in directions.
+ for(const scene of scenes){
+   for(const [,key] of (scene.direction||'').matchAll(/(?:^|while |then |and )([A-Z][a-z]+) (?:holds|grabs|checks|sips|drinks|eats|swings|answers|carries)\b/g)){
+     if(lookup.has(key.toLowerCase())||/^(?:He|She|They|It|Someone)$/.test(key))continue;
+     const n=ids.findIndex((_,i)=>!used.has(i));
+     if(n>=0){lookup.set(key.toLowerCase(),n);cast[n]=key;used.add(n);}
+   }
  }
  return {lookup,cast,warnings};
 }
@@ -286,14 +295,20 @@ export function analyzeScenes(scenes,settings={}){
    if(last)last.outgoing=p.transition;
    const existing=sets.get(p.location)||[];
    const pull=events.find(e=>e.action==='pull-lever');
+   const inferred=scriptItems(line);
    const placed=(scene.props??stageDirections(normalized[i]).props)?.map(prop=>{
+     if(prop.inferred){
+       const item=inferred.find(a=>a.type===prop.type);
+       if(item)inferred.splice(inferred.indexOf(item),1);
+       return item?{...prop,owner:item.owner,use:item.use}:prop;
+     }
      if(prop.type!=='Lever'||!prop.autoTrigger||!pull)return prop;
      const trigger=(pull.start+(pull.end-pull.start)*.36)/scene.duration;
      return {...prop,trigger:Math.min(.86,trigger)};
    });
    p.props=placed===undefined?existing:!placed.length?[]:
      [...placed,...existing.filter(a=>!placed.some(b=>b.type===a.type))].slice(0,16);
-   sets.set(p.location,p.props.map(prop=>prop.trigger>=0?{...prop,trigger:-2}:prop));
+   sets.set(p.location,p.props.filter(a=>!Object.hasOwn(catalogue,a.type)).map(prop=>prop.trigger>=0?{...prop,trigger:-2}:prop));
    blank=blank||/\b(completely blank|blank face|no face|faceless|without a face)\b/i.test(line);
    if(/\b(face returned|face reappeared|face was back)\b/i.test(line))blank=false;
    blankFaces.push(blank);
@@ -304,6 +319,7 @@ export function analyzeScenes(scenes,settings={}){
  sequences.forEach((seq,i)=>{seq.offset=offset;offset+=Number(scenes[i].duration);});
  direct(plan,sequences,normalized);
  sequences.forEach((seq,i)=>{
+   for(const prop of plan[i].props)if(Number.isInteger(prop.owner)&&ids[prop.owner])seq.visible[prop.owner]=true;
    validate(scenes[i],plan[i],seq);
    for(const message of new Set(plan[i].notes))notes.push({i,message});
  });

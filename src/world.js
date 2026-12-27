@@ -1,7 +1,13 @@
 import * as T from 'three';
-export const objects=['Cottage','Tower','Pine','Gate','Chest','Beacon','Bench','Crystal','Switch','Crate','Windmill','Lever','Mailbox','Lantern'];
+import {catalogue,vehicles} from './catalog.js';
+import {model} from './items.js';
+export const objects=[...Object.keys(catalogue),'Cottage','Tower','Pine','Gate','Chest','Beacon','Bench','Crystal','Switch','Crate','Windmill','Lever','Mailbox','Lantern'];
 function make(type,color){
  const root=new T.Group();
+ if(Object.hasOwn(catalogue,type)){
+   root.userData.animate=model(type,color,root);
+   return root;
+ }
  const box=(x,y,z,w,h,d,c=color,parent=root)=>{
    const m=new T.Mesh(new T.BoxGeometry(w,h,d),new T.MeshStandardMaterial({color:c}));
    m.position.set(x,y,z);m.castShadow=m.receiveShadow=true;parent.add(m);return m;
@@ -118,9 +124,13 @@ export function worldLayer(scene){
        while(group.children.length>i)clear(group.children.at(-1));
        m=make(p.type,p.color);m.name=id;group.add(m);
      }
-     m.position.set(anchor[0]+p.x,ground,anchor[1]+p.z);
-     m.rotation.y=p.angle*Math.PI/180;m.scale.setScalar(p.size);
-     m.userData.animate(p.trigger===-2?1:p.trigger<0?0:T.MathUtils.smoothstep(t,p.trigger,p.trigger+.14),time);
+     m.visible=true;
+     m.position.set(anchor[0]+p.x,ground+(p.height||0),anchor[1]+p.z);
+     m.rotation.set(0,p.angle*Math.PI/180,0);m.scale.setScalar(p.size);
+     const end=vehicles.includes(p.type)?1:p.trigger+(Object.hasOwn(catalogue,p.type)?.39:.14);
+     const active=p.trigger===-2||p.trigger>=0;
+     m.userData.animate(p.trigger===-2?1:active?T.MathUtils.smoothstep(t,p.trigger,Math.min(1,end)):0,time,active);
    });
+   return group.children;
  };
 }

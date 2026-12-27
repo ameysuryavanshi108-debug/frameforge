@@ -26,6 +26,8 @@ import './style.css';
 import './v7.css';
 import {Projects,Tools7,Wardrobe} from './Tools7.jsx';
 import {stageDirections,aiPlan,applyPlan,suggest,sampleKeys} from './director.js';
+import {holdItem} from './items.js';
+import {ballTypes,portable,vehicles} from './catalog.js';
 import {worldLayer} from './world.js';
 import {anchors} from './motion.js';
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
@@ -647,7 +649,8 @@ function App({initial,replace,temporary,store,reset}){
      const style=activeScene?.cameraOverride||cameraStyle;
      const ground=({sports:.22,road:.221,cafe:.221,shop:.21,park:.17,interior:.21,classroom:.21})[plan.location]??.01;
      const anchor=anchors[plan.location]||anchors.road;
-     showWorld(plan.props??activeScene.props,anchor,ground,fraction,elapsed);
+     const pieces=plan.props??activeScene.props??[];
+     const models=showWorld(pieces,anchor,ground,fraction,elapsed);
      let shotActor=0,action='idle',cut=idx!==previousIndex||!isPlaying||sample?.time===0;
      if(!shorts){
      const states=sampleCast(sequence,local);
@@ -719,7 +722,7 @@ function App({initial,replace,temporary,store,reset}){
        shadow.position.x+=(length-1)*.74;
        shadow.position.z-=(length-1)*.74;
        const meal=meals[i];
-       meal.visible=cue.food.includes(i)||event?.action==='eat';
+       meal.visible=(cue.food.includes(i)||event?.action==='eat')&&!pieces.some(p=>p.owner===i);
        if(meal.visible){
          const eating=event?.action==='eat',bite=eating?Math.sin(2*Math.PI*state.u)**2:0;
          c.rightArm.wrist.getWorldPosition(handPoint);c.mouth.getWorldPosition(mouthPoint);
@@ -730,7 +733,13 @@ function App({initial,replace,temporary,store,reset}){
        }
      });
      greet(cast,states,ground);
-     ball.visible=!!path||cue.held!=null||!!cue.rest||plan.location==='sports';
+     pieces.forEach((p,j)=>{
+       if(!portable(p.type)||!Number.isInteger(p.owner)||!cast[p.owner])return;
+       const c=cast[p.owner];
+       models[j].visible=c.group.visible;
+       if(c.group.visible)holdItem(models[j],p,c,fraction,reachHand);
+     });
+     ball.visible=!!path||cue.held!=null||!!cue.rest||plan.location==='sports'&&!pieces.some(p=>ballTypes.includes(p.type));
      ball.material.color.set(basket?'#df8733':'#eeeeee');ballMarks.visible=!basket;seams.visible=basket;
      if(path){
        const u=states[propEvent.n].u;
@@ -857,12 +866,17 @@ function App({initial,replace,temporary,store,reset}){
        sequence.visible.forEach((v,n)=>{if(v)subjects.push(n);});
      }
      if(cue.held!=null)subjects.push(cue.held);
+     for(const p of pieces)if(sequence.visible[p.owner])subjects.push(p.owner);
      const points=[...new Set(subjects)].map(i=>cast[i].group.position);
      if(path||cue.rest)points.push(ball.position);
      if(!propEvent)for(const p of interactive){
        const x=anchor[0]+p.x,z=anchor[1]+p.z;
        const pad=Math.max(0,(p.type==='Gate'?2.35:.85)*p.size-1);
        points.push({x:x-pad,z},{x:x+pad,z});
+     }
+     for(const p of pieces)if(vehicles.includes(p.type)||p.type==='Laptop'){
+       const pad=({Train:3.5,Car:2,Airplane:3.1,Laptop:.45})[p.type]*p.size;
+       for(const sign of [-1,1])points.push({x:anchor[0]+p.x+sign*pad,z:anchor[1]+p.z});
      }
      const xs=points.map(p=>p.x),zs=points.map(p=>p.z);
      const left=Math.min(...xs),right=Math.max(...xs),near=Math.max(...zs),far=Math.min(...zs);
@@ -1118,7 +1132,7 @@ function App({initial,replace,temporary,store,reset}){
  };
  const voices=typeof speechSynthesis!=='undefined'?speechSynthesis.getVoices():[];
  return <div className="app">
-  <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">V15.0</span></div><div className="top-actions"><span className="saved"><span className="dot"/> {temporary?'Temporary':storageError?'Save failed':'Local autosave'}</span><button className="icon-btn" title="Settings" onClick={()=>{const panel=document.querySelector('.studio6');panel.open=true;panel.scrollIntoView({block:'center'});}}><Settings2 size={18}/></button><a href="https://clippilot.ameysuryavanshi108.workers.dev/#frameforge" title="Back to ClipPilot" aria-label="Back to ClipPilot" className="avatar" style={{display:'grid',placeItems:'center',textDecoration:'none'}}>CP</a></div></header>
+  <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">V15.1</span></div><div className="top-actions"><span className="saved"><span className="dot"/> {temporary?'Temporary':storageError?'Save failed':'Local autosave'}</span><button className="icon-btn" title="Settings" onClick={()=>{const panel=document.querySelector('.studio6');panel.open=true;panel.scrollIntoView({block:'center'});}}><Settings2 size={18}/></button><a href="https://clippilot.ameysuryavanshi108.workers.dev/#frameforge" title="Back to ClipPilot" aria-label="Back to ClipPilot" className="avatar" style={{display:'grid',placeItems:'center',textDecoration:'none'}}>CP</a></div></header>
   <main className="shell">
    <aside className="sidebar"><div className="side-label">WORKSPACE</div><button className="side-item active"><Film size={17}/> Video studio</button><button className="side-item" onClick={blank}><RotateCcw size={17}/> New project</button><div className="side-bottom"><div className="free-card"><Sparkles size={17}/><b>Free studio</b><p>Create story videos with tools already in your browser.</p><span>NO API KEY REQUIRED</span></div><div className="profile"><div className="avatar">F</div><div><b>My workspace</b><small>Local project</small></div><ChevronDown size={16}/></div></div></aside>
    <section className="content"><div className="page-head"><div><div className="eyebrow">FRAMEFORGE / DIRECTOR WORKSPACE</div><h1>Story studio</h1><p>Write dialogue, review continuity and direct the cast.</p></div><div className="head-actions"><button className="btn secondary" onClick={blank}><Plus size={16}/> New</button><button className="btn primary" onClick={rebuild}><WandSparkles size={16}/> Generate scenes</button></div></div>
@@ -1157,7 +1171,7 @@ function App({initial,replace,temporary,store,reset}){
  {current&&<ShotDesk direct={directShots} names={analysis.cast||names} scene={current} visible={analysis.actions[active].visible} locked={locked} edit={patch=>editScene(current.id,patch)} scrub={scrub} seek={seek} shorts={shorts}/>}
  {current&&<Stage key={current.id} scene={current} sequence={analysis.actions[active]} seed={beatsFrom(analysis.events[active],current.duration)} edit={patch=>editScene(current.id,patch)} locked={locked} shorts={shorts} still={previewEnabled&&!graphicsError?framePNG:null} seek={seek}/>}
  {current&&<Finish options={studio.finish} locked={locked} shorts={shorts} change={finish=>setStudio({...studio,finish})} cues={exportInfo(scenes,true).cues}/>}
- {current&&<Tools7 store={store} location={analysis.plan[active]?.location} scene={current} locked={locked} edit={patch=>editScene(current.id,patch)} all={patch=>changeScenes(old=>old.map(s=>({...s,...patch})))} scrub={scrub} seek={seek} shorts={shorts} toggle={()=>{if(!shorts){previousFormat.current=format;setFormat('9:16');}else setFormat(previousFormat.current);setShorts(!shorts);}}/>}
+ {current&&<Tools7 resolved={analysis.plan[active]?.props} store={store} location={analysis.plan[active]?.location} scene={current} locked={locked} edit={patch=>editScene(current.id,patch)} all={patch=>changeScenes(old=>old.map(s=>({...s,...patch})))} scrub={scrub} seek={seek} shorts={shorts} toggle={()=>{if(!shorts){previousFormat.current=format;setFormat('9:16');}else setFormat(previousFormat.current);setShorts(!shorts);}}/>}
  <details className="studio6"><summary>Cast & soundtrack</summary>
  <fieldset disabled={locked}>
  <label>Character<select value={member} onChange={e=>setMember(+e.target.value)}>{names.map((name,i)=><option key={name} value={i}>{name}</option>)}</select></label>

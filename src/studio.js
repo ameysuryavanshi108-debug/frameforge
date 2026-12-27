@@ -35,7 +35,7 @@ export function direct(plans,sequences,scenes){
    const events=seq.tracks.flat().sort((a,b)=>a.start-b.start);
    for(const e of events){
      const isBall=e.ball||sceneBall(scenes[i].direction||scenes[i].text,e.action);
-     if(e.action==='hold'&&!isBall){food.add(e.n);snapshot(e.start);}
+     if(e.action==='hold'&&!isBall&&!plan.props?.some(p=>p.owner===e.n)){food.add(e.n);snapshot(e.start);}
      if(e.action==='eat'){food.delete(e.n);snapshot(e.start);}
      if(isBall||e.action==='catch'){
        held=e.n;food.delete(held);rest=null;snapshot(e.start);
