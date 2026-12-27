@@ -1,6 +1,6 @@
 import {lips,trackMove,canReach} from './craft.js';
 import {Privacy} from './Privacy.jsx';
-import {workspace,revisionKey,draftKey} from './privacy.js';
+import {accountStorage,workspace,revisionKey,draftKey} from './privacy.js';
 import {ExportPreview} from './ExportPreview.jsx';
 import {batchTown} from './batch.js';
 import {actionMood,react} from './acting.js';
@@ -1118,7 +1118,7 @@ function App({initial,replace,temporary,store,reset}){
  };
  const voices=typeof speechSynthesis!=='undefined'?speechSynthesis.getVoices():[];
  return <div className="app">
-  <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">V15.0</span></div><div className="top-actions"><span className="saved"><span className="dot"/> {temporary?'Temporary':storageError?'Save failed':'Local autosave'}</span><button className="icon-btn" title="Settings" onClick={()=>{const panel=document.querySelector('.studio6');panel.open=true;panel.scrollIntoView({block:'center'});}}><Settings2 size={18}/></button><span className="avatar">F</span></div></header>
+  <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">V15.0</span></div><div className="top-actions"><span className="saved"><span className="dot"/> {temporary?'Temporary':storageError?'Save failed':'Local autosave'}</span><button className="icon-btn" title="Settings" onClick={()=>{const panel=document.querySelector('.studio6');panel.open=true;panel.scrollIntoView({block:'center'});}}><Settings2 size={18}/></button><a href="https://clippilot.ameysuryavanshi108.workers.dev/#frameforge" title="Back to ClipPilot" aria-label="Back to ClipPilot" className="avatar" style={{display:'grid',placeItems:'center',textDecoration:'none'}}>CP</a></div></header>
   <main className="shell">
    <aside className="sidebar"><div className="side-label">WORKSPACE</div><button className="side-item active"><Film size={17}/> Video studio</button><button className="side-item" onClick={blank}><RotateCcw size={17}/> New project</button><div className="side-bottom"><div className="free-card"><Sparkles size={17}/><b>Free studio</b><p>Create story videos with tools already in your browser.</p><span>NO API KEY REQUIRED</span></div><div className="profile"><div className="avatar">F</div><div><b>My workspace</b><small>Local project</small></div><ChevronDown size={16}/></div></div></aside>
    <section className="content"><div className="page-head"><div><div className="eyebrow">FRAMEFORGE / DIRECTOR WORKSPACE</div><h1>Story studio</h1><p>Write dialogue, review continuity and direct the cast.</p></div><div className="head-actions"><button className="btn secondary" onClick={blank}><Plus size={16}/> New</button><button className="btn primary" onClick={rebuild}><WandSparkles size={16}/> Generate scenes</button></div></div>
@@ -1213,15 +1213,15 @@ function App({initial,replace,temporary,store,reset}){
   </main>
  </div>
 }
-function Workspace(){
- const [project,open]=useState(()=>({id:0,...workspace(location.hash==='#temporary')}));
+function Workspace({storage}){
+ const [project,open]=useState(()=>({id:0,...workspace(location.hash==='#temporary',storage)}));
  const reset=temporary=>{
-   const next=workspace(temporary);
+   const next=workspace(temporary,storage);
    history.replaceState(null,'',location.pathname+location.search+(next.temporary?'#temporary':''));
    open(old=>({...next,id:old.id+1}));
  };
  useEffect(()=>{
-   const changed=e=>{if(!project.temporary&&(e.key===revisionKey||e.key===null))reset(true);};
+   const changed=e=>{if(!project.temporary&&(e.key===storage?.revision||e.key===null))reset(true);};
    const restored=e=>{
      if(!e.persisted)return;
      if(project.temporary)return reset(true);
@@ -1234,4 +1234,44 @@ function Workspace(){
  return <App key={project.id} initial={project.data} store={project.store} temporary={project.temporary}
    reset={reset} replace={data=>open({...project,id:project.id+1,data})}/>;
 }
-createRoot(document.getElementById('root')).render(<Workspace/>);
+const root=createRoot(document.getElementById('root'));
+const portal='https://clippilot.ameysuryavanshi108.workers.dev/#frameforge';
+let currentScope,checking=false;
+async function verifyEditor(){
+ if(checking)return;
+ checking=true;
+ try{
+   const response=await fetch('/api/session',{cache:'no-store',signal:AbortSignal.timeout(12000)});
+   if(response.status===401||response.status===403)return location.replace(portal);
+   if(!response.ok)throw Error();
+   const {scope}=await response.json();
+   if(!/^[a-f0-9]{64}$/.test(scope)||currentScope&&currentScope!==scope)return location.replace(portal);
+   if(!currentScope){
+     currentScope=scope;
+     let storage;
+     try{storage=accountStorage(window.localStorage,scope,message=>window.confirm(message));}catch{}
+     root.render(<Workspace storage={storage}/>);
+   }
+   document.getElementById('root').inert=false;
+   document.getElementById('root').style.visibility='';
+   document.getElementById('reconnect')?.remove();
+ }catch{
+   const host=document.getElementById('root');
+   host.inert=true;host.style.visibility='hidden';
+   if(!document.getElementById('reconnect')){
+     const retry=document.createElement('button');retry.id='reconnect';
+     retry.textContent='Reconnect to ClipPilot to resume editing';retry.onclick=verifyEditor;
+     retry.style.cssText='position:fixed;top:40%;left:10%;width:80%;padding:1rem';
+     document.body.appendChild(retry);
+   }
+ }finally{checking=false;}
+}
+verifyEditor();
+setInterval(()=>{if(!document.hidden)verifyEditor();},45000);
+window.addEventListener('focus',verifyEditor);
+window.addEventListener('online',verifyEditor);
+window.addEventListener('pageshow',e=>{if(e.persisted)verifyEditor();});
+document.addEventListener('visibilitychange',()=>{
+ if(document.hidden)document.getElementById('root').style.visibility='hidden';
+ else verifyEditor();
+});

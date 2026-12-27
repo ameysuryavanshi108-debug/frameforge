@@ -1,3 +1,4 @@
+import {gate} from './gate.js';
 const MODEL = "@cf/deepgram/aura-2-en";
 const MAX_CHARACTERS = 4000;
 const ALLOWED_SPEAKERS = new Set([
@@ -36,6 +37,8 @@ export default {
       const path=url.pathname.slice("/api/models/".length);
       const match=path.match(/^(?:onnx-community|konecth)\/Kokoro-82M-v1\.0-ONNX\/resolve\/main\/(config\.json|tokenizer(?:_config)?\.json|onnx\/model(?:_quantized|_q4|_q8f16|_fp16|_q4f16)?\.onnx|voices\/af_(?:bella|heart)\.bin)$/);
       if(!match)return json({error:"Unknown model asset"},404);
+      const blocked=await gate(request,env);
+      if(blocked)return blocked;
       const asset=match[1];
 
       for(const owner of ["onnx-community","konecth"]){
@@ -45,7 +48,7 @@ export default {
           const headers=new Headers();
           headers.set("content-type",asset.endsWith(".json")?"application/json":"application/octet-stream");
           headers.set("x-content-type-options","nosniff");
-          headers.set("cache-control","public, max-age=86400");
+          headers.set("cache-control","private, max-age=86400");
           return new Response(upstream.body,{status:upstream.status,headers});
         }catch{continue;}
       }
@@ -102,9 +105,10 @@ export default {
         return json({error:"Narration generation failed."},502);
       }
     }
+    if(["/api/session","/api/enter"].includes(url.pathname))return gate(request,env);
     if(url.pathname==="/api"||url.pathname.startsWith("/api/"))
       return json({error:"Unknown API route"},404);
 
-    return env.ASSETS.fetch(request);
+    return gate(request,env);
   }
 };

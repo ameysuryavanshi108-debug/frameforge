@@ -7,10 +7,11 @@
   "ai": {
     "binding": "AI"
   },
+  "services": [{"binding":"CLIPPILOT","service":"clippilot"}],
   "assets": {
     "directory": "./dist",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"],
+    "run_worker_first": true,
     "not_found_handling": "single-page-application"
   }
 }

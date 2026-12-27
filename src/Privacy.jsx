@@ -1,5 +1,5 @@
 import React from 'react';
-import {clearProjects,draftKey} from './privacy.js';
+import {draftKey} from './privacy.js';
 
 export function Privacy({temporary,locked,reset,store,snapshot}){
  function toggle(){
@@ -15,13 +15,13 @@ export function Privacy({temporary,locked,reset,store,snapshot}){
  function erase(all){
    const list=all?'the draft, every saved story, location and outfit':'the working draft only';
    if(!confirm('Permanently remove '+list+' from this browser? Open local FrameForge tabs will reset. Downloads and ClipPilot drafts stay separate.'))return;
-   try{clearProjects(window.localStorage,all);reset(true);}
+   try{store.clear(all);reset(true);}
    catch{alert('Could not confirm removal. Check this browser’s site storage.');}
  }
  return <details className="v7 privacy132">
    <summary>Privacy · {temporary?'Temporary session':'Local autosave'}</summary>
    <p>{temporary?'This session started blank. Drafts, saved copies, looks and locations disappear on reload or exit. Previous local saves remain accessible when you return.':
-     'Anyone using this browser profile can open your saved work. Start a temporary session before writing on a shared device.'}</p>
+     'Projects are stored locally for your ClipPilot account. They are not encrypted or synced. Start a temporary session before writing on a shared device.'}</p>
    <fieldset disabled={locked}>
      <button onClick={toggle}>{temporary?'End temporary session':'Start temporary session'}</button>
      {!temporary&&<><button onClick={()=>erase(false)}>Clear working draft</button>
