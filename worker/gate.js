@@ -11,7 +11,7 @@ function fail(status){
 function entry(){
  const nonce=crypto.randomUUID();
  const html=`<!doctype html><meta name="viewport" content="width=device-width,initial-scale=1">
- <title>ClipPilot · FrameForge V15.1</title><body style="background:#101221;color:white;text-align:center;padding:16vh 1rem;font:16px system-ui">
+ <title>ClipPilot · FrameForge V16.0</title><body style="background:#101221;color:white;text-align:center;padding:16vh 1rem;font:16px system-ui">
  <h2>ClipPilot · FrameForge</h2><p id="msg">Checking your ClipPilot session…</p>
  <a style="color:#b9baff" href="${home}">Return to ClipPilot</a>
  <script nonce="${nonce}">

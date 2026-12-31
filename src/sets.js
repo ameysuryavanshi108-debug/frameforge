@@ -17,7 +17,44 @@ export function buildSet(id){
  const cone=(...args)=>item('cone',...args),lit=(...args)=>item('lit',...args);
  const floor=(color,size=150)=>box(0,-.3,0,size,.6,size,color);
  const mountain=(x,z,h,c)=>cone(x,h/2,z,h*1.55,h,h*1.25,c);
- if(id==='market'){
+ if(id==='lanternHall'||id==='skylineStudio'){
+   group.position.set(0,.21,7);
+   const hall=id==='lanternHall';
+   floor(hall?'#68514b':'#37222e');
+   for(let x=-15;x<=15;x++)for(let z=-8;z<11;z++)
+     box(x*1.4,.003,z*1.4,1.38,.012,1.38,hall?((x+z)%2?'#afa6a2':'#f7e8cf'):((x+z)%2?'#553636':'#684337'));
+   box(0,6,-11,54,18,1,hall?'#436060':'#10203b');
+   if(!hall){
+     for(let j=-20;j<=20;j++){
+       const x=j*1.1,h=2+rand()*6;
+       box(x,h/2,-10,1.09,h,.4,j%2?'#1b3154':'#182548');
+       for(let i=0;i<h-.4;i+=.45)for(const dx of [-.31,0,.31])
+         if(rand()>.53)lit(x+dx,i+.18,-9.77,.14,.19,.04,rand()>.55?'#f8bc72':'#5990be');
+     }
+   }
+   for(let i=-6;i<=6;i++){
+     const x=i*3.6;
+     box(x,5,-8,.23,14,.44,'#2b2030');
+     box(x,1,-7.8,3.6,2,.55,hall?'#8c5040':'#583429');
+     box(x,2,-7.8,3.6,.14,.79,'#bc844e');
+     if(hall){
+       for(let j=0;j<5;j++)box(x+.72*j-1.46,1,-7.49,.64,1.7,.09,j%2?'#ad684a':'#9c5335');
+       box(x,7.8,-5,.11,5,.11,'#423347');
+       box(x,5.24,-5,.78,.18,.78,'#65362a');
+       lit(x,4.8,-5,.62,.73,.62,'#ffdb79');
+       box(x,4.4,-5,.78,.14,.78,'#7c432d');
+       for(const k of [-1,1])box(x+.31*k,4.8,-4.67,.08,.75,.08,'#9b5e33');
+       box(x,7,-7.5,3.6,.4,.7,'#915737');
+     }else if(i%2===0){
+       box(x,3.3,-6,.069,3,.069,'#c58645');
+       cone(x,4.73,-6,1.55,1.1,1.55,'#b16438');
+       lit(x,4.19,-6,1.48,.088,1.48,'#ffd391');
+       box(x,1.77,-6,2.6,.18,1,'#773e25');
+       for(const k of [-1,1])box(x+k, .85,-6,.15,1.7,.75,'#54261f');
+     }
+   }
+ }
+ else if(id==='market'){
    floor('#bcbec6');
    for(let i=-8;i<=8;i++)for(let j=-5;j<=6;j++)
      box(i*1.5,.004,j*1.5,1.48,.012,1.48,(i+j)%2?'#e6eee9':'#f8f4e9');
@@ -426,7 +463,7 @@ export function setSwitcher(scene,town){
  return (id,time=0,power=0)=>{
    if(id===previous){cache.get(id)?.userData.frame?.(time,power);return;}
    previous=id;
-   const custom=Object.hasOwn(extraLocations,id);
+   const custom=id==='skylineStudio'||id==='lanternHall'||Object.hasOwn(extraLocations,id);
    for(const obj of town)obj.visible=!custom;
    if(custom&&!cache.has(id)){
      const set=buildSet(id);cache.set(id,set);scene.add(set);

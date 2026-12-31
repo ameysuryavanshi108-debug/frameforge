@@ -1,14 +1,16 @@
+import {pixelHair} from './videoStyles.js';
 import {sculptHair} from './sculpt.js';
 import * as T from 'three';
 import {RoundedBoxGeometry} from 'three/examples/jsm/geometries/RoundedBoxGeometry.js';
 export const styles=['Sweep','Curls','Ponytail','Crop','Spikes','Classic','Bun','Braids','Mohawk','Side part','Twin buns','Layered fringe','High fade','Curtains'];
 export const gear=['None','Glasses','Headband','Scarf','Crown','Visor','Bow tie','Earbuds','Headphones','Beanie','Studio headset','Aviators'];
-export function styleAvatar(config,n,head,torso,hair,shirt){
+export function styleAvatar(config,n,head,torso,hair,shirt,mode='classic'){
+ const voxel=mode==='voxel';
  const style=config.style||styles[n],accessory=config.accessory;
  const accent=config.accent||'#ffc755';
  const hairMat=new T.MeshStandardMaterial({color:hair,roughness:.78});
  const part=(parent,x,y,z,w,h,d,color,angle=0)=>{
-   const geo=new RoundedBoxGeometry(w,h,d,1,Math.min(w,h,d)*.41);
+   const geo=voxel?new T.BoxGeometry(w,h,d):new RoundedBoxGeometry(w,h,d,1,Math.min(w,h,d)*.41);
    const m=new T.Mesh(geo,color===hair?hairMat:new T.MeshStandardMaterial({color}));
    m.position.set(x,y,z);m.rotation.z=angle;parent.add(m);
    return m;
@@ -29,18 +31,21 @@ export function styleAvatar(config,n,head,torso,hair,shirt){
    for(const k of [-1,1])part(torso,.505*k,.2,.309,.058,.7,.039,accent);
  }
  const cap=config.outfit==='Varsity';
- lock(0,.417,-.039,.918,.31,.846,hair);
- lock(0,.12,-.342,.86,.69,.206,hair);
- for(const k of [-1,1])lock(k*.384,.29,-.026,.144,.35,.76,hair);
- sculptHair(head,style,hair,cap||accessory==='Beanie');
- if(style==='Curls'){
-   const geo=new T.SphereGeometry(cap?.11:.163,10,7);
-   for(let i=0;i<12;i++){
-     const a=i*Math.PI/6,m=new T.Mesh(geo,hairMat);
-     m.position.set(.376*Math.sin(a),(cap?.478:.552)+.046*(i%2),.36*Math.cos(a));head.add(m);
+ if(voxel)pixelHair(head,style,hair);
+ else{
+   lock(0,.417,-.039,.918,.31,.846,hair);
+   lock(0,.12,-.342,.86,.69,.206,hair);
+   for(const k of [-1,1])lock(k*.384,.29,-.026,.144,.35,.76,hair);
+   sculptHair(head,style,hair,cap||accessory==='Beanie');
+   if(style==='Curls'){
+     const geo=new T.SphereGeometry(cap?.11:.163,10,7);
+     for(let i=0;i<12;i++){
+       const a=i*Math.PI/6,m=new T.Mesh(geo,hairMat);
+       m.position.set(.376*Math.sin(a),(cap?.478:.552)+.046*(i%2),.36*Math.cos(a));head.add(m);
+     }
    }
  }
- if(style==='Ponytail'){
+ if(style==='Ponytail'&&!voxel){
    lock(0,.34,-.55,.41,.24,.33,accent);
    lock(0,-.035,-.66,.48,.88,.37,hair,.12);
  }
@@ -101,6 +106,19 @@ export function styleAvatar(config,n,head,torso,hair,shirt){
    lock(0,.72,0,.98,.17,.92,'#f2b022');
    for(let j=-2;j<=2;j++)lock(j*.21,.83,.37,.13,j%2?.19:.29,.15,'#ffd357');
    lock(0,.76,.474,.12,.12,.05,accent,.78);
+ }
+ if(config.outfit==='Classic'&&voxel){
+   part(torso,0,0,.301,.72,1.21,.04,'#fff6db');
+   for(let i=0;i<9;i+=2)part(torso,(i%3-1)*.15,.24-Math.floor(i/3)*.15,.34,.15,.15,.04,i===4?accent:shirt);
+   return;
+ }
+ if(config.outfit==='Classic'&&mode==='film'){
+   const shade=new T.Color(shirt).multiplyScalar(.5);
+   for(const k of [-1,1])part(torso,k*.144,.494,.31,.24,.28,.074,shade,-k*.53);
+   part(torso,0,.192,.3,.107,.5,.039,shade);
+   for(let j=0;j<3;j++)part(torso,0,.34-j*.16,.327,.04,.04,.021,'#eddccc');
+   part(torso,-.29,.165,.31,.25,.086,.018,accent);
+   return;
  }
  if(config.outfit==='Academy'||config.outfit==='Classic'){
    const cream='#fff5da',ink='#25335a';

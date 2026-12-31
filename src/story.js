@@ -247,6 +247,8 @@ export function analyzeScenes(scenes,settings={}){
      else if(!last&&!explicit&&events.some(e=>sports.has(e.action)))p.location='sports';
      if(/\bpark\b/i.test(line)&&!inferLocation(line))p.location='park';
    }
+   const outdoors=/\b(?:outside|outdoors|traffic|intersection|drive|driving|train|airplane|car)\b/i.test(line);
+   p.defaultStreet=p.location==='road'&&!scene.locationOverride&&!explicit&&!outdoors&&(!last||last.defaultStreet);
    const changed=last&&p.location!==last.location;
    if(changed&&!basket)owner=null;
    if(/\b(next morning|sunrise|daylight|noon)\b/i.test(line))p.lighting='day';

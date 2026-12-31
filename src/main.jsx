@@ -1,3 +1,4 @@
+import {modes,buildFace,styleSet,autoPortrait,dialogueMood} from './videoStyles.js';
 import {lips,trackMove,canReach} from './craft.js';
 import {Privacy} from './Privacy.jsx';
 import {accountStorage,workspace,revisionKey,draftKey} from './privacy.js';
@@ -76,6 +77,8 @@ function App({initial,replace,temporary,store,reset}){
  const previousFormat=useRef(savedProject?.previousFormat||"9:16");
  const [shorts,setShorts]=useState(savedProject?.shorts||false);
  const [studio,setStudio]=useState(()=>savedProject?.studio||defaults);
+ const videoStyle=modes.find(([id])=>id===studio.videoStyle)?.[0]||'classic';
+ const autoDirect=useRef(null);
  const [costumes,setCostumes]=useState(studio.cast);
  useEffect(()=>{
    const timer=setTimeout(()=>{if(!exportLock.current)setCostumes(studio.cast);},180);
@@ -162,7 +165,9 @@ function App({initial,replace,temporary,store,reset}){
  };
  const rebuild=()=>{
   if(!canEditScenes())return;
+  if(directing)return;
   const next=splitScript(script).map(stageDirections);
+  if(videoStyle==='film'&&!shorts&&next.length)autoDirect.current=next;
   resetProject(script,next,`${next.length} scenes created`);
  };
  const directShots=()=>{
@@ -264,11 +269,17 @@ function App({initial,replace,temporary,store,reset}){
    // Procedural block-style story characters, visible in both preview and canvas export.
    let castIndex=0;
    const character=(x,z,shirtColor,hairColor,skinColor,scale=1)=>{
-     const config=costumes[castIndex++];
+     const voxel=videoStyle==='voxel',film=videoStyle==='film';
+     const config={...costumes[castIndex++]};
+     if(config.hair==='#382a20'){
+       if(voxel&&castIndex===1)config.hair='#edb437';
+       if(film&&castIndex===2)config.hair='#9c9794';
+     }
+     if(film&&castIndex===2){config.accessory??='Glasses';config.style??='Side part';}
      skinColor=config.skin;hairColor=config.hair;
      shirtColor=config.shirt||shirtColor;
      const group=new THREE.Group();group.position.set(x,0,z);group.scale.setScalar(scale);scene.add(group);
-     const soft=(w,h,d)=>new RoundedBoxGeometry(w,h,d,1,Math.min(.114,Math.min(w,h,d)*.35));
+     const soft=(w,h,d)=>voxel?new THREE.BoxGeometry(w,h,d):new RoundedBoxGeometry(w,h,d,film?3:1,film?Math.min(w,h,d)*.46:Math.min(.114,Math.min(w,h,d)*.35));
      const part=(w,h,d,color,px,py,pz,materialOptions={})=>{const mesh=new THREE.Mesh(soft(w,h,d),new THREE.MeshStandardMaterial({color,...materialOptions}));mesh.position.set(px,py,pz);mesh.castShadow=true;mesh.receiveShadow=true;group.add(mesh);return mesh;};
      // legs, torso, arms and square head
      const limb=(w,h,d,color,px,py,pz,kind='arm')=>{
@@ -277,8 +288,8 @@ function App({initial,replace,temporary,store,reset}){
        const segment=(parent,width,length,depth,y)=>{const mesh=new THREE.Mesh(soft(width,length,depth),new THREE.MeshStandardMaterial({color}));mesh.position.y=y;mesh.castShadow=true;mesh.receiveShadow=true;parent.add(mesh);return mesh;};
        segment(pivot,w,upperLength,d,-upperLength/2);
        const elbow=new THREE.Group();elbow.position.y=-upperLength;pivot.add(elbow);
-       const joint=new THREE.Mesh(new THREE.SphereGeometry(Math.min(w,d)*.53,10,8),new THREE.MeshStandardMaterial({color}));joint.castShadow=true;elbow.add(joint);
-       segment(elbow,w*.88,lowerLength,d*.88,-lowerLength/2);
+       const joint=new THREE.Mesh(new THREE.SphereGeometry(Math.min(w,d)*.53,10,8),new THREE.MeshStandardMaterial({color}));joint.castShadow=true;elbow.add(joint);joint.visible=!voxel;
+       segment(elbow,voxel?w:w*.88,lowerLength,voxel?d:d*.88,-lowerLength/2);
        const wrist=new THREE.Group();wrist.position.y=-lowerLength;elbow.add(wrist);
        if(kind==='arm'){const hand=new THREE.Mesh(soft(w*.9,.27,d*.9),new THREE.MeshStandardMaterial({color:skinColor}));hand.position.y=-.1;hand.castShadow=true;wrist.add(hand);}
        else{const knee=new THREE.Mesh(new THREE.SphereGeometry(w*.48,10,8),new THREE.MeshStandardMaterial({color}));knee.castShadow=true;wrist.add(knee);}
@@ -326,39 +337,49 @@ function App({initial,replace,temporary,store,reset}){
      const neck=part(.28,.32,.3,skinColor,0,2.38,0);
      const leftArm=limb(.38,1.15,.42,config.outfit==='Academy'?'#fff6df':shirtColor,-.77,2.18,0);
      const rightArm=limb(.38,1.15,.42,config.outfit==='Academy'?'#fff6df':shirtColor,.77,2.18,0);
+     // Span the gap between the rounded chest and rotating sleeve pivots.
+     if(film)for(const side of [-1,1]){
+       const shoulder=part(.63,.43,.47,config.outfit==='Academy'?'#fff6df':shirtColor,side*.59,.39,0);
+       shoulder.rotation.z=-side*.22;
+       torso.add(shoulder);
+     }
      // Pivoted head group lets the character glance and tilt naturally.
      const headGroup=new THREE.Group();headGroup.scale.setScalar(1.09);headGroup.position.set(0,2.75,0);group.add(headGroup);
      const headPart=(w,h,d,color,px,py,pz)=>{
        const mesh=new THREE.Mesh(soft(w,h,d),new THREE.MeshStandardMaterial({color}));
        mesh.position.set(px,py,pz);mesh.castShadow=true;mesh.receiveShadow=true;headGroup.add(mesh);return mesh;
      };
-     const face=new THREE.Mesh(new RoundedBoxGeometry(.888,.92,.8,3,.182),new THREE.MeshStandardMaterial({color:skinColor}));
-     face.castShadow=true;headGroup.add(face);
-     // Hair and facial features are attached to the same pivot.
-     styleAvatar(config,castIndex-1,headGroup,torso,hairColor,shirtColor);
+     styleAvatar(config,castIndex-1,headGroup,torso,hairColor,shirtColor,videoStyle);
      if(config.outfit==='Varsity'){
        headPart(1.02,.29,1.02,shirtColor,0,.6,0);
        headPart(.98,.065,.54,shirtColor,0,.49,.46);
      }
      if(config.outfit==='Street')for(const side of [-1,1])headPart(.17,.38,.35,'#292d41',side*.47,.04,0);
-     const oval=(w,h,d,color,x,y,z)=>{
-       const mesh=headPart(w,h,d,color,x,y,z);
-       mesh.geometry.dispose();mesh.geometry=new THREE.SphereGeometry(1,14,10).scale(w/2,h/2,d/2);
-       return mesh;
+     const classicFace=()=>{
+       const face=new THREE.Mesh(new RoundedBoxGeometry(.888,.92,.8,3,.182),new THREE.MeshStandardMaterial({color:skinColor}));
+       face.castShadow=true;headGroup.add(face);
+       const oval=(w,h,d,color,x,y,z)=>{
+         const mesh=headPart(w,h,d,color,x,y,z);
+         mesh.geometry.dispose();mesh.geometry=new THREE.SphereGeometry(1,14,10).scale(w/2,h/2,d/2);
+         return mesh;
+       };
+       const leftEye=oval(.112,.165,.037,config.eyes||'#171717',-.19,.065,.406);
+       const rightEye=oval(.112,.165,.037,config.eyes||'#171717',.19,.065,.406);
+       const mouth=oval(.22,.045,.035,'#171717',0,-.17,.405);
+       // Separate curved smile line so happiness reads clearly at small video sizes.
+       const smileCurve=new THREE.CatmullRomCurve3([
+         new THREE.Vector3(-.16,-.16,.407),new THREE.Vector3(-.09,-.215,.41),
+         new THREE.Vector3(0,-.235,.412),new THREE.Vector3(.09,-.215,.41),
+         new THREE.Vector3(.16,-.16,.407)
+       ]);
+       const smile=new THREE.Mesh(new THREE.TubeGeometry(smileCurve,18,.014,6,false),new THREE.MeshStandardMaterial({color:'#542323'}));
+       smile.visible=false;headGroup.add(smile);
+       const leftBrow=headPart(.15,.035,.035,'#171717',-.19,.27,.407);
+       const rightBrow=headPart(.15,.035,.035,'#171717',.19,.27,.407);
+       return {leftEye,rightEye,mouth,smile,leftBrow,rightBrow};
      };
-     const leftEye=oval(.112,.165,.037,config.eyes||'#171717',-.19,.065,.406);
-     const rightEye=oval(.112,.165,.037,config.eyes||'#171717',.19,.065,.406);
-     const mouth=oval(.22,.045,.035,'#171717',0,-.17,.405);
-     // Separate curved smile line so happiness reads clearly at small video sizes.
-     const smileCurve=new THREE.CatmullRomCurve3([
-       new THREE.Vector3(-.16,-.16,.407),new THREE.Vector3(-.09,-.215,.41),
-       new THREE.Vector3(0,-.235,.412),new THREE.Vector3(.09,-.215,.41),
-       new THREE.Vector3(.16,-.16,.407)
-     ]);
-     const smile=new THREE.Mesh(new THREE.TubeGeometry(smileCurve,18,.014,6,false),new THREE.MeshStandardMaterial({color:'#542323'}));
-     smile.visible=false;headGroup.add(smile);
-     const leftBrow=headPart(.15,.035,.035,'#171717',-.19,.27,.407);
-     const rightBrow=headPart(.15,.035,.035,'#171717',.19,.27,.407);
+     const {leftEye,rightEye,mouth,smile,leftBrow,rightBrow}=videoStyle==='classic'
+       ?classicFace():buildFace(headGroup,videoStyle,config,castIndex-1);
      // Each shoe inherits its ankle. The shirt details and shoulders follow the chest.
      for(const leg of [leftLeg,rightLeg]){
        const shoe=part(.55,.22,.72,'#20242c',0,.04,.06);
@@ -380,12 +401,14 @@ function App({initial,replace,temporary,store,reset}){
      for(const node of [torso,neck,leftArm,rightArm,headGroup,...trim]){
        spine.add(node);node.position.y-=1.02;
      }
-     const earMat=new THREE.MeshStandardMaterial({color:skinColor});
-     for(const side of [-1,1]){const ear=new THREE.Mesh(soft(.13,.22,.18),earMat);ear.position.set(side*.44,0,0);ear.castShadow=true;headGroup.add(ear);}
-     const glint=new THREE.MeshBasicMaterial({color:'#fffaf2'});
-     for(const eye of [leftEye,rightEye]){
-       const dot=new THREE.Mesh(new THREE.SphereGeometry(.018,8,6),glint);
-       dot.position.set(-.017,.035,.017);eye.add(dot);
+     if(videoStyle==='classic'){
+       const earMat=new THREE.MeshStandardMaterial({color:skinColor});
+       for(const side of [-1,1]){const ear=new THREE.Mesh(soft(.13,.22,.18),earMat);ear.position.set(side*.44,0,0);ear.castShadow=true;headGroup.add(ear);}
+       const glint=new THREE.MeshBasicMaterial({color:'#fffaf2'});
+       for(const eye of [leftEye,rightEye]){
+         const dot=new THREE.Mesh(new THREE.SphereGeometry(.018,8,6),glint);
+         dot.position.set(-.017,.035,.017);eye.add(dot);
+       }
      }
      const tear=new THREE.Mesh(new THREE.SphereGeometry(.035,8,6),new THREE.MeshBasicMaterial({color:'#7dd8fc'}));
      tear.geometry.scale(.8,1.56,.65);tear.position.set(-.22,0,.441);tear.visible=false;headGroup.add(tear);
@@ -421,6 +444,12 @@ function App({initial,replace,temporary,store,reset}){
 
 
    const box=(w,h,d,material,x,y,z,cast=true)=>{const m=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),material);m.position.set(x,y,z);m.castShadow=cast;m.receiveShadow=true;scene.add(m);return m;};
+   if(videoStyle==='film'&&!shorts){
+     const key=new THREE.DirectionalLight('#ffad77',.72);
+     key.position.set(-4,3,5);scene.add(key);
+     const edge=new THREE.DirectionalLight('#89bfff',1.6);
+     edge.position.set(3,2,-4);scene.add(edge);
+   }
    const townStart=scene.children.length;
    // A connected town grid: two crossing roads with sidewalks and lane markings.
    box(15,.08,190,road,0,.05,0,false);box(190,.08,15,road,0,.06,0,false);
@@ -545,6 +574,7 @@ function App({initial,replace,temporary,store,reset}){
    const showWorld=worldLayer(scene);
    let frame,resizePending=true,idleDirty=true,previewVisible=true,contextLost=false;
    let lastIdleFrame=-Infinity,lastSceneObject=null,lastPlanObject=null,lastSceneIndex=-1,lastFrameWasPlaying=false;
+   const portraitShots=[{angle:'Portrait',at:0,subject:-1}];
    const fallbackPlan={location:'road',shot:'pair'};
    const invalidate=()=>{idleDirty=true;};
    const resize=()=>{resizePending=true;invalidate();};
@@ -637,7 +667,7 @@ function App({initial,replace,temporary,store,reset}){
      const light=activeScene?.light||plan.lighting||environment;
      const lever=plan.props?.find(p=>p.type==='Lever');
      const power=lever?.trigger===-2?1:lever?.trigger>=0?THREE.MathUtils.smoothstep(local/activeScene.duration,lever.trigger,lever.trigger+.14):0;
-     switchSet(plan.location,elapsed,power);
+     switchSet(shorts?plan.location:styleSet(videoStyle,plan),elapsed,power);
      cinema.ripples.value=elapsed;
      fountainJet.scale.y=1+.12*Math.sin(elapsed*2.7);
      fountainJet.position.y=.77+1.1*fountainJet.scale.y;
@@ -845,6 +875,10 @@ function App({initial,replace,temporary,store,reset}){
        c.leftEye.position.x=-.19+glance;c.rightEye.position.x=.19+glance;
        if(mood==='sad')c.headGroup.rotation.x+=.16;
        if(mood==='surprised')c.headGroup.rotation.x-=.14;
+       if(videoStyle==='film'){
+         c.leftBrow.position.y-=.078;c.rightBrow.position.y-=.078;
+         c.mouth.position.z=.446+Math.min(0,c.mouth.position.y+.19)*.32;
+       }
        const beat=Math.sin(Math.PI*fraction)**2;
        if(mood==='happy'){
          c.leftEye.scale.y*=1-.17*beat;c.rightEye.scale.y*=1-.17*beat;
@@ -949,7 +983,20 @@ function App({initial,replace,temporary,store,reset}){
          if(layer.width!==w||layer.height!==h){layer.width=w;layer.height=h;}
          const ctx=layer.getContext('2d');ctx.clearRect(0,0,w,h);composite(ctx,activeScene,local,elapsed,idx,timelineScenesRef.current.length,shorts,showCaptions,finish,voiced?voiceEnvelopeRef.current:null);
        }
-     const directed=!shorts&&frameShot(activeScene.shots,fraction,activeScene.duration,sequence.visible,plan.speaker,shotActor,cast,desiredPos,desiredTarget,camera.aspect);
+     const portrait=!shorts&&videoStyle==='film'&&(!finish?.motion||finish.motion==='Original')
+       &&autoPortrait(activeScene,plan,action,style);
+     const shots=portrait?portraitShots:activeScene.shots;
+     const directed=!shorts&&frameShot(shots,fraction,activeScene.duration,sequence.visible,plan.speaker,shotActor,cast,desiredPos,desiredTarget,camera.aspect);
+     if(portrait&&directed){
+       // Stage dialogue at a three-quarter angle without overriding keyed turns.
+       const speaker=sequence.visible[plan.speaker]?plan.speaker:shotActor;
+       const subject=cast[speaker];
+       if(subject&&!activeScene.keys?.[names[speaker]]?.length){
+         subject.group.rotation.y=.46*Math.sin(subject.group.rotation.y);
+       }
+       desiredTarget.y+=.11;
+       desiredPos.lerp(desiredTarget,.07+.055*fraction);
+     }
      const [pan,lift,dolly]=sampleKeys(activeScene.keys?.Camera,fraction);
      desiredPos.x+=pan;desiredPos.y=Math.max(ground+.65,desiredPos.y+lift);
      desiredPos.z+=dolly;
@@ -965,7 +1012,7 @@ function App({initial,replace,temporary,store,reset}){
    animate();
    setStatus(previous=>previous==='Starting the 3D preview…'?'3D preview ready':previous);
    return ()=>{restorePreviewRef.current=null;renderRef.current=null;cancelAnimationFrame(frame);observer.disconnect();visibilityObserver?.disconnect();controls.removeEventListener('change',invalidate);renderer.domElement.removeEventListener('webglcontextlost',onContextLost);renderer.domElement.removeEventListener('webglcontextrestored',onContextRestored);controls.dispose();cinema.dispose();shadowMap.dispose();physics.free();renderer.dispose();renderer.forceContextLoss?.();scene.traverse(o=>{if(o.isInstancedMesh)o.dispose();if(o.geometry)o.geometry.dispose();if(o.material){if(Array.isArray(o.material))o.material.forEach(m=>m.dispose());else o.material.dispose();}});if(renderer.domElement.parentNode===host)host.removeChild(renderer.domElement);canvasRef.current=null;};
- },[shorts,costumes,format,leadColor,friendColor,cameraStyle,environment,previewEnabled]);
+ },[videoStyle,shorts,costumes,format,leadColor,friendColor,cameraStyle,environment,previewEnabled]);
  const play=async()=>{if(exportLock.current||generatingVoice||!scenes.length||!previewEnabled||graphicsError)return;if(playing){stop();setStatus('Preview stopped');return;}
  player.current?.pause();
  viewportRef.current?.parentElement?.scrollIntoView({block:'center'});
@@ -1070,14 +1117,31 @@ function App({initial,replace,temporary,store,reset}){
            return proposal;
          });
          label='On-device AI';
-       }catch{label='Browser AI unavailable. Used script rules';}
+       }catch{
+         label='Browser AI unavailable. Used script rules';
+         if(videoStyle==='film'){
+           let matches=0;
+           rows.forEach((row,i)=>{
+             if(row.expression||analysis.expressions[i]!=='neutral'||analysis.plan[i].speaker<0)return;
+             const mood=dialogueMood(analysis.plan[i].spoken??scenes[i].text);
+             if(mood){row.expression=mood;matches++;}
+           });
+           if(matches)label='Offline dialogue classifier + script rules';
+         }
+       }
      }
      if(original!==timelineScenesRef.current||job.signal.aborted){note('Plan cancelled. No changes applied.');return;}
      const next=applyPlan(scenes,rows).map(stageDirections);
      changeScenes(next,{timingChanged:true});
-     note(label+' · '+scenes.length+' scenes. Undo to revert.');
+     note(label+' · '+scenes.length+' scene'+(scenes.length===1?'':'s')+'. Undo to revert.');
    }finally{clearTimeout(timeout);directorJob.current=null;setDirecting(false);}
  };
+ useEffect(()=>{
+   if(scenes===autoDirect.current){
+     autoDirect.current=null;
+     directStory(true);
+   }
+ },[scenes]);
  useEffect(()=>()=>directorJob.current?.abort(),[]);
  const adjustVoice=patch=>{
    if(locked)return;
@@ -1132,12 +1196,22 @@ function App({initial,replace,temporary,store,reset}){
  };
  const voices=typeof speechSynthesis!=='undefined'?speechSynthesis.getVoices():[];
  return <div className="app">
-  <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">V15.1</span></div><div className="top-actions"><span className="saved"><span className="dot"/> {temporary?'Temporary':storageError?'Save failed':'Local autosave'}</span><button className="icon-btn" title="Settings" onClick={()=>{const panel=document.querySelector('.studio6');panel.open=true;panel.scrollIntoView({block:'center'});}}><Settings2 size={18}/></button><a href="https://clippilot.ameysuryavanshi108.workers.dev/#frameforge" title="Back to ClipPilot" aria-label="Back to ClipPilot" className="avatar" style={{display:'grid',placeItems:'center',textDecoration:'none'}}>CP</a></div></header>
+  <header className="topbar"><div className="brand"><div className="brandmark"><Clapperboard size={20}/></div><span>Frame<span className="accent">Forge</span></span><span className="pill">V16.0</span></div><div className="top-actions"><span className="saved"><span className="dot"/> {temporary?'Temporary':storageError?'Save failed':'Local autosave'}</span><button className="icon-btn" title="Settings" onClick={()=>{const panel=document.querySelector('.studio6');panel.open=true;panel.scrollIntoView({block:'center'});}}><Settings2 size={18}/></button><a href="https://clippilot.ameysuryavanshi108.workers.dev/#frameforge" title="Back to ClipPilot" aria-label="Back to ClipPilot" className="avatar" style={{display:'grid',placeItems:'center',textDecoration:'none'}}>CP</a></div></header>
   <main className="shell">
    <aside className="sidebar"><div className="side-label">WORKSPACE</div><button className="side-item active"><Film size={17}/> Video studio</button><button className="side-item" onClick={blank}><RotateCcw size={17}/> New project</button><div className="side-bottom"><div className="free-card"><Sparkles size={17}/><b>Free studio</b><p>Create story videos with tools already in your browser.</p><span>NO API KEY REQUIRED</span></div><div className="profile"><div className="avatar">F</div><div><b>My workspace</b><small>Local project</small></div><ChevronDown size={16}/></div></div></aside>
    <section className="content"><div className="page-head"><div><div className="eyebrow">FRAMEFORGE / DIRECTOR WORKSPACE</div><h1>Story studio</h1><p>Write dialogue, review continuity and direct the cast.</p></div><div className="head-actions"><button className="btn secondary" onClick={blank}><Plus size={16}/> New</button><button className="btn primary" onClick={rebuild}><WandSparkles size={16}/> Generate scenes</button></div></div>
     <Privacy temporary={temporary} store={store} locked={locked} snapshot={snapshot} reset={reset}/>
     <Projects store={store} temporary={temporary} snapshot={snapshot} locked={locked} change={openStory} newStory={blank}/>
+    <section className="video-modes" aria-label="Video style">
+      <b>Video style</b>
+      <div>{modes.map(([id,label])=><button key={id} disabled={locked} aria-pressed={!shorts&&id===videoStyle} onClick={()=>{
+        if(locked||(!shorts&&id===videoStyle))return;
+        if(shorts){setShorts(false);setFormat(previousFormat.current);}
+        note('');setStudio({...studio,videoStyle:id});
+        setStatus(label+' selected. Any previous render stays unchanged until you export again.');
+      }}><span aria-hidden="true" className={'mode-art '+id}/>{label}</button>)}</div>
+      <small>{shorts?'Faceless Shorts is on. Pick a style to return to the cast.':modes.find(([id])=>id===videoStyle)[2]}</small>
+    </section>
     <div className="director7">
      <button disabled={locked||!scenes.length} onClick={()=>directStory(false)}>Direct scenes</button>
      <button disabled={locked||!scenes.length} onClick={()=>directStory(true)}>On-device AI</button>
@@ -1146,7 +1220,7 @@ function App({initial,replace,temporary,store,reset}){
     </div>
     <StoryReview settings={studio.story} analysis={analysis} change={story=>adjustVoice({story})} active={active} select={selectScene} locked={locked}/>
     <div className="workspace"><div className="left-col">
-      <div className="panel script-panel"><div className="panel-head"><div className="panel-title"><span className="step">1</span><div><b>Your script</b><small>Use [Blue waves] Hello! for silent directions</small></div></div><span className="count">{script.trim().split(/\s+/).filter(Boolean).length} words</span></div><textarea value={script} onChange={e=>setScript(e.target.value)} placeholder="Paste your Roblox story here…"/><div className="panel-foot"><span><Upload size={14}/> Text input</span><button className="text-btn" onClick={()=>resetProject(starter,splitScript(starter),'Sample story loaded')}>Use sample story</button></div></div>
+      <div className="panel script-panel"><div className="panel-head"><div className="panel-title"><span className="step">1</span><div><b>Your script</b><small>Use [Blue waves] Hello! for silent directions</small></div></div><span className="count">{script.trim().split(/\s+/).filter(Boolean).length} words</span></div><textarea value={script} onChange={e=>setScript(e.target.value)} placeholder="Paste your story here…"/><div className="panel-foot"><span><Upload size={14}/> Text input</span><button className="text-btn" onClick={()=>resetProject(starter,splitScript(starter),'Sample story loaded')}>Use sample story</button></div></div>
       <div className="panel scenes-panel"><div className="panel-head"><div className="panel-title"><span className="step">2</span><div><b>Scenes</b><small>{scenes.length} scenes · approx. {Math.ceil(total/60)} min</small></div></div><div className="scene-head-actions"><button className="text-btn" onClick={()=>{const id=crypto.randomUUID();changeScenes(old=>[...old,{id,title:`Scene ${old.length+1}`,text:"New scene — edit this line.",duration:4,color:palette[old.length%palette.length],action:"auto",expression:"auto",speaker:"narrator"}],{timingChanged:true,nextActive:scenes.length});}}><Plus size={13}/> Add scene</button><button className="text-btn" onClick={rebuild}><RotateCcw size={13}/> Regenerate</button></div></div>
        {scenes.length===0?<div className="empty">Your scenes will appear here after you generate them.</div>:<div className="scene-list">{scenes.map((s,i)=><div className={`scene-row ${active===i?'selected':''}`} key={s.id} onClick={()=>selectScene(i)}><div className="scene-thumb" style={{background:`linear-gradient(145deg,${s.color}66,#151a2a)`}}><span>{String(i+1).padStart(2,'0')}</span><div className="mini-avatar"/></div><div className="scene-info"><b>{s.title}</b><input value={s.text} onChange={e=>editScene(s.id,{text:e.target.value})} onClick={e=>e.stopPropagation()}/><div className="scene-edit-grid"><label>ACTION<select value={s.action||"auto"} onChange={e=>editScene(s.id,{action:e.target.value})} onClick={e=>e.stopPropagation()}><option value="auto">Auto detect</option>{[...actions,'lead-turn','other-turn'].map(action=><option key={action} value={action}>{action}</option>)}</select></label><label>FACE<select value={s.expression||"auto"} onChange={e=>editScene(s.id,{expression:e.target.value})} onClick={e=>e.stopPropagation()}><option value="auto">Auto face</option><option value="neutral">Neutral</option><option value="happy">Happy</option><option value="sad">Sad</option><option value="scared">Scared</option><option value="surprised">Surprised</option><option value="angry">Angry</option></select></label><label>ROLE<select value={s.speaker||"narrator"} onChange={e=>editScene(s.id,{speaker:e.target.value})} onClick={e=>e.stopPropagation()}><option value="narrator">Narrator</option><option value="lead">Lead</option><option value="friend">Friend</option>{ids.slice(2).map((id,n)=><option key={id} value={id}>{names[n+2]}</option>)}</select></label><label className="scene-duration">SEC<input type="number" min="2" max="15" value={s.duration} onChange={e=>editScene(s.id,{duration:Math.max(2,Math.min(15,Number(e.target.value)||2))})} onClick={e=>e.stopPropagation()}/></label></div></div><div className="scene-row-actions"><button className="tiny-icon" title="Move scene up" disabled={i===0} onClick={e=>{e.stopPropagation();changeScenes(old=>{const next=[...old];[next[i-1],next[i]]=[next[i],next[i-1]];return next;},{timingChanged:true,nextActive:i-1})}}><ChevronUp size={14}/></button><button className="tiny-icon" title="Move scene down" disabled={i===scenes.length-1} onClick={e=>{e.stopPropagation();changeScenes(old=>{const next=[...old];[next[i],next[i+1]]=[next[i+1],next[i]];return next;},{timingChanged:true,nextActive:i+1})}}><ChevronDown size={14}/></button><button className="tiny-icon" title="Delete scene" onClick={e=>{e.stopPropagation();changeScenes(old=>old.filter(x=>x.id!==s.id),{timingChanged:true,nextActive:Math.max(0,Math.min(active,scenes.length-2))})}}><Trash2 size={14}/></button></div></div>)}</div>}
       </div>
